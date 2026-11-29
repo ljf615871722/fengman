@@ -1,11 +1,36 @@
 name: Build fork APK
 
 # Personal-use fork build. Runs on every push to main and on manual dispatch.
-# Builds the standard release APK and uploads it as an artifact.
 # No signing secrets are needed: the release build uses the debug keystore
 # (see app/build.gradle.kts), so the APK installs fine for personal use.
 # This is separate from the upstream "Build & Test" workflow, which runs
 # spotless/tests and needs a GRADLE_ENCRYPTION_KEY secret this fork does not have.
+#
+# Why run #1 took 54 min and looked stuck (2026-11-29, cancelled by Boss):
+# - Cold build on a 2-vCPU GitHub runner: Gradle 9.8.2 + JDK + all
+#   dependencies had to be downloaded, then the whole app compiled.
+# - The log stopped at ":build-logic:jar" for ~10 min with no new output.
+#   That is NOT a hang: the next task is the :app Kotlin compile, a single
+#   task that runs 20-40 min with zero log lines, and dependency downloads
+#   are also silent. Progress was invisible, not absent.
+# - Release is the slow part: isMinifyEnabled + isShrinkResources (R8 with
+#   proguard-android-optimize) plus ABI splits (4 ABIs + universal APK =
+#   5 APKs) on a 2-core runner. R8 alone can take 15-30 min cold.
+# - gradle/actions/setup-gradle@v4 does cache the Gradle user home by
+#   default, but the cache is only saved at the end of a job, so cancelling
+#   run #1 likely saved nothing and run #2 may be cold again.
+#
+# Fixes in this version:
+# - Build the DEBUG APK first: no R8/minify, so it verifies the v1 code
+#   actually compiles and produces a usable test APK much sooner. Debug
+#   installs as a separate app (applicationIdSuffix ".dev"), alongside
+#   stock Mihon, so Boss can test even if the release step is still slow.
+# - --console=plain on both Gradle runs so task progress flushes to the log
+#   instead of looking frozen.
+# - Explicit cache-read-only: false on setup-gradle (cache is on by default;
+#   this just makes it visible and guarantees the cache is written).
+# - Job timeout raised to 120 min so a slow cold release build is not cut
+#   off by the default 6 h limit confusion -- it just documents the budget.
 
 on:
   push:
@@ -24,6 +49,7 @@ jobs:
   build:
     name: Build fork APK
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -37,9 +63,25 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
+      # Step 1: debug first -- no R8/minify, so this is the fast compile
+      # check and a usable fallback APK if the release step is slow/fails.
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --console=plain
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mihon-fork-debug-apk-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      # Step 2: release -- slow (R8 + ABI splits), but now the log shows
+      # progress and the debug APK above is already safe.
       - name: Build release APK
-        run: ./gradlew assembleRelease -Pdist=ci
+        run: ./gradlew assembleRelease -Pdist=ci --console=plain
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
