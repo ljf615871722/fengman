@@ -1,16 +1,27 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContentColor
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.category.visualName
 import tachiyomi.domain.category.model.Category
@@ -28,27 +39,61 @@ internal fun LibraryTabs(
     onShowAllCategories: () -> Unit,
 ) {
     val currentPageIndex = pagerState.currentPage.coerceAtMost(categories.lastIndex)
+    val listState = rememberLazyListState()
+
+    // Keep the selected tab in view as the pager page changes (replaces the
+    // auto-scroll that PrimaryScrollableTabRow used to provide for free).
+    LaunchedEffect(currentPageIndex) {
+        if (currentPageIndex in 0 until categories.size) {
+            listState.animateScrollToItem(currentPageIndex)
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PrimaryScrollableTabRow(
+        // Fork V3.6: PrimaryScrollableTabRow composed and measured EVERY tab on
+        // each scroll, which janks badly with dozens of author-named categories.
+        // A LazyRow only composes visible tabs, so swiping the strip stays smooth
+        // even with a large number of groups. Visuals (label, count badge,
+        // selected colour + underline indicator) are kept identical.
+        LazyRow(
+            state = listState,
             modifier = Modifier.weight(1f),
-            selectedTabIndex = currentPageIndex,
-            edgePadding = 0.dp,
         ) {
-            categories.forEachIndexed { index, category ->
-                Tab(
-                    selected = currentPageIndex == index,
-                    onClick = { onTabItemClick(index) },
-                    text = {
+            itemsIndexed(categories) { index, category ->
+                val selected = currentPageIndex == index
+                val contentColor = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+                Column(
+                    modifier = Modifier
+                        .clickable { onTabItemClick(index) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides contentColor) {
                         TabText(
                             text = category.visualName,
                             badgeCount = getItemCountForCategory(category),
                         )
-                    },
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-                )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    Color.Transparent
+                                },
+                            ),
+                    )
+                }
             }
         }
         TextButton(onClick = onShowAllCategories) {

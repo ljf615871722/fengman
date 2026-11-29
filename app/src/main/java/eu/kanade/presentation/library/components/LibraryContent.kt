@@ -70,9 +70,18 @@ fun LibraryContent(
                 categories = categories,
                 pagerState = pagerState,
                 getItemCountForCategory = getItemCountForCategory,
-                onTabItemClick = {
+                onTabItemClick = { target ->
                     scope.launch {
-                        pagerState.animateScrollToPage(it)
+                        // Fork V3.6: jumping across many categories used to
+                        // animate through every intermediate page, composing
+                        // each cover grid on the way (0 -> 20 = 20 grids) and
+                        // causing heavy jank. Jump instantly when the distance
+                        // is more than one page; keep the animation for neighbours.
+                        if (kotlin.math.abs(target - pagerState.currentPage) > 1) {
+                            pagerState.scrollToPage(target)
+                        } else {
+                            pagerState.animateScrollToPage(target)
+                        }
                     }
                 },
                 onShowAllCategories = { showCategoryJump = true },
@@ -87,7 +96,13 @@ fun LibraryContent(
                 onCategorySelected = { index ->
                     showCategoryJump = false
                     scope.launch {
-                        pagerState.animateScrollToPage(index)
+                        // Same V3.6 fix: distant jumps go instantly to avoid
+                        // composing every intermediate cover grid.
+                        if (kotlin.math.abs(index - pagerState.currentPage) > 1) {
+                            pagerState.scrollToPage(index)
+                        } else {
+                            pagerState.animateScrollToPage(index)
+                        }
                     }
                 },
             )
