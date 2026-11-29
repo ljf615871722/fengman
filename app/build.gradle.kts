@@ -314,6 +314,8 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.blur.materials)
+    // V3.4: official Haze Glass — real edge refraction / rim highlight / chromatic aberration.
+    implementation(libs.haze.glass)
 
     // Logging
     implementation(libs.logcat)

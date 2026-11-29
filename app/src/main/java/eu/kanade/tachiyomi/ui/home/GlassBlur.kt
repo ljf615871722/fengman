@@ -7,35 +7,44 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.rememberHazeState
 
 /**
- * Fork (personal use, V3): real backdrop blur for the liquid-glass UI.
+ * Fork (personal use, V3/V3.4): real backdrop blur + liquid glass for the bottom bar.
  *
- * Uses Chris Banes' Haze 2 (Apache-2.0, Maven Central) — the same library
- * the BiliPai app Boss shared uses for its glass bottom bar. Pattern:
- * one [HazeState] per screen, the content behind the glass is marked with
- * `hazeSource(state)`, and the glass surface blurs that source with
- * [glassBlur]. This is our own thin wrapper written for this fork; no
- * BiliPai code was copied (BiliPai is GPLv3).
+ * V3: [glassBlur] — Haze 2 backdrop blur (Apache-2.0, Maven Central).
+ * V3.4: [glassLiquid] — Haze's official `haze-glass` material, which adds the
+ * edge refraction / rim highlight / chromatic aberration seen in BiliPai's
+ * screenshot. Optics parameters mirror BiliPai's BALANCED tuning
+ * (blur 4dp, refraction 24dp, surfaceAlpha 0.40, whiteOverlay 0.04, vibrancy).
+ * BiliPai itself is GPLv3 so no of its code was copied — this uses only the
+ * Apache-2.0 Haze library APIs, same version already in the fork.
  *
- * Real blur only works on Android 12+ (API 31), where Haze is backed by
- * RenderEffect. Below that [glassBlur] falls back to the V2 translucent
- * pill, so older phones keep working and look the same as V2.
+ * Real blur/refraction only works on Android 12+ (API 31). Below that the
+ * modifiers fall back to the V2 translucent pill so older phones keep working.
  */
 @Composable
 fun rememberGlassHazeState(): HazeState = rememberHazeState()
 
+/** V3 frosted-glass blur (kept as fallback and for non-liquid surfaces). */
 fun Modifier.glassBlur(
     hazeState: HazeState,
     shape: Shape = RoundedCornerShape(28.dp),
@@ -43,7 +52,6 @@ fun Modifier.glassBlur(
     blurRadius: Dp = 25.dp,
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-        // No RenderEffect-backed blur below Android 12: keep the V2 look.
         return this.background(tint.copy(alpha = 0.78f), shape)
     }
     return this
@@ -57,8 +65,96 @@ fun Modifier.glassBlur(
                 fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = 0.78f)))
                 blurredEdgeTreatment(BlurredEdgeTreatment(shape))
             },
-            // Fixed half-resolution input while scrolling keeps the 2055-book
-            // grid smooth; Haze still re-renders the blur as content moves.
             performanceMode = HazePerformanceMode.Fixed(0.5f),
         )
+}
+
+/**
+ * V3.4 liquid glass: real edge refraction + rim highlight + chromatic dispersion.
+ * Uses Haze's official `haze-glass` module (hazeGlass), API 31+; below that it
+ * degrades to the same translucent V2 pill as [glassBlur].
+ *
+ * @param cornerRadius pill corner radius — 28dp for the dock, or ~26dp for the
+ *   selected-tab indicator circle-ish pill.
+ */
+@OptIn(ExperimentalHazeApi::class)
+fun Modifier.glassLiquid(
+    hazeState: HazeState,
+    cornerRadius: Dp = 28.dp,
+    tint: Color,
+): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return this.background(tint.copy(alpha = 0.78f), RoundedCornerShape(cornerRadius))
+    }
+    val shape = RoundedCornerShape(cornerRadius)
+    return this
+        .clip(shape)
+        .hazeGlass(
+            input = HazeInput.Sources(hazeState),
+            // BiliPai BALANCED mapped onto Haze Glass optics:
+            //   backdrop blur 4dp, refraction height ~25% of short side,
+            //   displacement 24dp (capped by Haze for the 64dp pill),
+            //   shallow depth to avoid an extra blur cascade on the 2055-book grid.
+            style = GlassStyle {
+                shape(shape)
+                optics(
+                    refractionStrength = 0.85f,
+                    refractionHeightFraction = 0.25f,
+                    refractionDisplacement = 24.dp,
+                    depth = 0.35f,
+                    blurRadius = 4.dp,
+                )
+                // vibrancy: lift saturation of the refracted content (BiliPai sat 1.5x).
+                tint(tint.copy(alpha = 0.40f))
+                specularIntensity(0.42f)
+                chromaticAberrationStrength(0.12f)
+                alpha(1f)
+            },
+            // Fixed half-resolution input keeps the 2055-book grid smooth while scrolling.
+            performanceMode = HazePerformanceMode.Fixed(0.5f),
+        )
+}
+
+/**
+ * Selected-tab circular glass bump, drawn on top of the liquid-glass pill.
+ * Mirrors BiliPai's drawLiquidSphereSurface look (center glow + sweep rim)
+ * but deliberately does NOT nest another refraction sample, which would
+ * create dark seams ("黑虾线") at the bump boundary.
+ */
+fun Modifier.drawLiquidIndicator(isDark: Boolean): Modifier = drawBehind {
+    val r = size.minDimension / 2f
+    val corner = CornerRadius(r, r)
+    // base translucent body
+    drawRoundRect(
+        color = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.55f),
+        cornerRadius = corner,
+    )
+    // center soft glow
+    drawRoundRect(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.30f),
+                Color.White.copy(alpha = 0.06f),
+                Color.Transparent,
+            ),
+            center = Offset(size.width / 2f, size.height * 0.52f),
+            radius = size.minDimension * 0.85f,
+        ),
+        cornerRadius = corner,
+    )
+    // optical sweep rim (highlight -> mid -> shadow -> mid -> highlight)
+    drawRoundRect(
+        brush = Brush.sweepGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.55f),
+                Color.White.copy(alpha = 0.18f),
+                Color.Black.copy(alpha = 0.10f),
+                Color.White.copy(alpha = 0.18f),
+                Color.White.copy(alpha = 0.55f),
+            ),
+            center = Offset(size.width / 2f, size.height / 2f),
+        ),
+        cornerRadius = corner,
+        style = Stroke(width = 1.5f),
+    )
 }

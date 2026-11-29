@@ -6,6 +6,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
@@ -139,7 +141,7 @@ object HomeScreen : Screen() {
                 // screen. The tab content below is the blur source, so the
                 // floating glass bottom bar really blurs the covers
                 // scrolling behind it (Android 12+; older phones keep the
-                // V2 translucent pill via the fallback in glassBlur).
+                // V2 translucent pill via the fallback in glassBlur/glassLiquid).
                 val glassHazeState = rememberGlassHazeState()
 
                 if (tabletUi) {
@@ -274,7 +276,8 @@ object HomeScreen : Screen() {
      * shared): the bottom bar is a floating frosted-glass rounded pill
      * sitting above the content with a gap — not a flat full-width bar
      * stuck to the bottom edge. V2 faked this with a translucent surface
-     * colour; V3 uses real backdrop blur via Haze 2 ([glassBlur]): the
+     * colour; V3 uses real backdrop blur via Haze 2 ([glassBlur]); V3.4 adds the
+     * official Haze Glass liquid material ([glassLiquid]): the
      * covers scrolling behind the pill are actually blurred (Android 12+;
      * below that the V2 translucent pill is the fallback). The pill keeps
      * its 28dp corners, 16dp side / 12dp bottom gaps, faint light border,
@@ -283,39 +286,60 @@ object HomeScreen : Screen() {
      */
     @Composable
     private fun GlassBottomBar(hazeState: HazeState) {
+        // V3.4: real liquid glass — edge refraction + rim highlight + chromatic dispersion
+        // via Haze's official haze-glass material (BiliPai-screenshot look).
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .shadow(8.dp, RoundedCornerShape(28.dp))
-                .glassBlur(
+                .glassLiquid(
                     hazeState = hazeState,
-                    shape = RoundedCornerShape(28.dp),
+                    cornerRadius = 28.dp,
                     tint = MaterialTheme.colorScheme.surfaceContainer,
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp)),
+                ),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
+                // V3.2 fix: give every tab equal weight so the 5th never collapses to "…".
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 TABS.fastForEach { tab ->
-                    GlassBottomBarItem(tab = tab)
+                    GlassBottomBarItem(
+                        tab = tab,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
     }
 
     @Composable
-    private fun GlassBottomBarItem(tab: eu.kanade.presentation.util.Tab) {
+    private fun GlassBottomBarItem(
+        tab: eu.kanade.presentation.util.Tab,
+        modifier: Modifier = Modifier,
+    ) {
         val tabNavigator = LocalTabNavigator.current
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
         val selected = tabNavigator.current::class == tab::class
+        val isDark = isSystemInDarkTheme()
+        // BiliPai look: selected tab icon sits on a circular glass bump and INVERTS to dark;
+        // unselected icons stay white. Same on light or dark theme the pill stays legible.
+        val iconTint = if (selected) {
+            Color(0xFF232328)
+        } else {
+            if (isDark) Color.White.copy(alpha = 0.92f) else Color(0xFF5A5C63)
+        }
+        val labelColor = if (selected) {
+            if (isDark) Color.White else Color(0xFF232328)
+        } else {
+            if (isDark) Color.White.copy(alpha = 0.86f) else Color(0xFF5A5C63)
+        }
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .clip(RoundedCornerShape(16.dp))
                 .clickable {
                     if (!selected) {
@@ -324,36 +348,34 @@ object HomeScreen : Screen() {
                         scope.launch { tab.onReselect(navigator) }
                     }
                 }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
+                    .size(46.dp)
+                    .then(
                         if (selected) {
-                            MaterialTheme.colorScheme.secondaryContainer
+                            // Circular glass bump with an optical sweep rim (no nested
+                            // refraction, which would create dark seams — see BiliPai's
+                            // "黑虾线" rule). Drawn on top of the liquid-glass pill.
+                            Modifier.drawLiquidIndicator(isDark)
                         } else {
-                            Color.Transparent
+                            Modifier
                         },
-                    )
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = tab.options.icon!!,
                     contentDescription = tab.options.title,
-                    tint = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    tint = iconTint,
                 )
                 tabBadge(tab)?.let { badge ->
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = 10.dp, y = (-6).dp),
+                            .offset(x = 8.dp, y = (-4).dp),
                     ) {
                         badge()
                     }
@@ -364,11 +386,7 @@ object HomeScreen : Screen() {
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                color = labelColor,
             )
         }
     }
