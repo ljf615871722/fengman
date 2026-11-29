@@ -161,3 +161,39 @@ fun Modifier.drawLiquidIndicator(isDark: Boolean): Modifier = drawBehind {
         style = Stroke(width = 1.5f),
     )
 }
+
+/**
+ * Fork (personal use, V3.9): unified liquid-glass design language applied
+ * across the app. These two helpers reuse the SAME Haze backdrop recipe as the
+ * floating dock, so every glass surface looks consistent (24dp frosted blur +
+ * surface tint + saturation lift), with no new dependencies.
+ *
+ * IMPORTANT performance note: these use [glassBlur] (HazeBlur), NOT the heavier
+ * [glassLiquid] optics. Refraction/chromatic dispersion is reserved for the
+ * small bottom pill only; running it on full-width top bars or every list card
+ * would multiply the sampling cost and reintroduce the scrolling jank that
+ * V3.7 fixed. Below API 31 both fall back to a translucent surface.
+ */
+
+/** Full-width frosted top bar: content scrolls underneath and is blurred. */
+fun Modifier.glassTopBar(
+    hazeState: HazeState,
+    tint: Color,
+): Modifier = glassBlur(
+    hazeState = hazeState,
+    shape = RoundedCornerShape(0.dp),
+    tint = tint,
+    blurRadius = 24.dp,
+)
+
+/** Frosted card surface for list items / stat cards. */
+fun Modifier.glassCard(
+    hazeState: HazeState,
+    tint: Color,
+    cornerRadius: Dp = 16.dp,
+): Modifier = glassBlur(
+    hazeState = hazeState,
+    shape = RoundedCornerShape(cornerRadius),
+    tint = tint,
+    blurRadius = 14.dp,
+)

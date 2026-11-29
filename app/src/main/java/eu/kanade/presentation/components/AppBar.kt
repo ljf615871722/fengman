@@ -51,6 +51,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import eu.kanade.tachiyomi.ui.home.glassTopBar
 import kotlinx.coroutines.flow.drop
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
@@ -83,6 +85,10 @@ fun AppBar(
     actionModeActions: @Composable RowScope.() -> Unit = {},
 
     scrollBehavior: TopAppBarScrollBehavior? = null,
+    // Fork V3.9: optional glass top bar. When provided, the bar blurs content
+    // scrolling underneath it (same Haze recipe as the floating dock). null keeps
+    // the original opaque bar, so all existing callers are unaffected.
+    hazeState: HazeState? = null,
 ) {
     val isActionMode by remember(actionModeCounter) {
         derivedStateOf { actionModeCounter > 0 }
@@ -91,6 +97,7 @@ fun AppBar(
     AppBar(
         modifier = modifier,
         backgroundColor = backgroundColor,
+        hazeState = hazeState,
         titleContent = {
             if (isActionMode) {
                 AppBarTitle(actionModeCounter.toString())
@@ -130,9 +137,18 @@ fun AppBar(
     onCancelActionMode: () -> Unit = {},
 
     scrollBehavior: TopAppBarScrollBehavior? = null,
+    hazeState: HazeState? = null,
 ) {
+    // Fork V3.9: when a haze state is supplied, draw the bar as frosted glass
+    // over the scrolling content instead of an opaque surface.
+    val glassTint = MaterialTheme.colorScheme.surface
+    val barModifier = if (hazeState != null) {
+        modifier.glassTopBar(hazeState = hazeState, tint = glassTint)
+    } else {
+        modifier
+    }
     Column(
-        modifier = modifier,
+        modifier = barModifier,
     ) {
         TopAppBar(
             navigationIcon = {
@@ -154,9 +170,12 @@ fun AppBar(
             title = titleContent,
             actions = actions,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    elevation = if (isActionMode) 3.dp else 0.dp,
-                ),
+                containerColor = when {
+                    hazeState != null -> Color.Transparent
+                    else -> backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
+                        elevation = if (isActionMode) 3.dp else 0.dp,
+                    )
+                },
             ),
             scrollBehavior = scrollBehavior,
         )
@@ -279,6 +298,7 @@ fun SearchToolbar(
     actions: @Composable RowScope.() -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    hazeState: HazeState? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     val searchFieldState = rememberTextFieldState(searchQuery.orEmpty())
@@ -414,6 +434,7 @@ fun SearchToolbar(
         },
         isActionMode = false,
         scrollBehavior = scrollBehavior,
+        hazeState = hazeState,
     )
 }
 

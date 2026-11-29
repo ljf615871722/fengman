@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import dev.chrisbanes.haze.hazeSource
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -44,6 +45,7 @@ import mihon.icons.materialsymbols.rounded.Search
 import mihon.icons.materialsymbols.rounded.Security
 import mihon.icons.materialsymbols.rounded.Storage
 import mihon.icons.materialsymbols.rounded.Sync
+import eu.kanade.tachiyomi.ui.home.rememberGlassHazeState
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -78,6 +80,8 @@ object SettingsMainScreen : Screen() {
         val backPress = LocalBackPress.currentOrThrow
         val containerColor = if (twoPane) getPalerSurface() else MaterialTheme.colorScheme.surface
         val topBarState = rememberTopAppBarState()
+        // Fork V3.9: glass top bar — the list below is the Haze blur source.
+        val glassHazeState = rememberGlassHazeState()
 
         Scaffold(
             topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topBarState),
@@ -85,6 +89,7 @@ object SettingsMainScreen : Screen() {
                 AppBar(
                     title = stringResource(MR.strings.label_settings),
                     navigateUp = backPress::invoke,
+                    hazeState = glassHazeState,
                     actions = {
                         AppBarActions(
                             listOf(
@@ -118,6 +123,7 @@ object SettingsMainScreen : Screen() {
                 }
 
                 LazyColumn(
+                    modifier = Modifier.hazeSource(glassHazeState),
                     state = state,
                     contentPadding = contentPadding,
                 ) {

@@ -19,11 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
+import dev.chrisbanes.haze.hazeSource
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.ui.home.rememberGlassHazeState
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel
 import kotlinx.coroutines.delay
@@ -69,6 +71,8 @@ fun UpdateScreen(
     }
 
     val scope = rememberCoroutineScope()
+    // Fork V3.9: glass top bar — the update list below is the Haze blur source.
+    val glassHazeState = rememberGlassHazeState()
 
     Scaffold(
         topBar = { scrollBehavior ->
@@ -82,6 +86,7 @@ fun UpdateScreen(
                 onInvertSelection = { onInvertSelection() },
                 onCancelActionMode = { onSelectAll(false) },
                 scrollBehavior = scrollBehavior,
+                hazeState = glassHazeState,
             )
         },
         bottomBar = {
@@ -132,6 +137,7 @@ fun UpdateScreen(
                         }
                     } else {
                         FastScrollLazyColumn(
+                            modifier = Modifier.hazeSource(glassHazeState),
                             contentPadding = contentPadding,
                         ) {
                             updatesLastUpdatedItem(lastUpdated)
@@ -165,10 +171,12 @@ private fun UpdatesAppBar(
     onCancelActionMode: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
     modifier: Modifier = Modifier,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     AppBar(
         modifier = modifier,
         title = stringResource(MR.strings.label_recent_updates),
+        hazeState = hazeState,
         actions = {
             AppBarActions(
                 listOf(

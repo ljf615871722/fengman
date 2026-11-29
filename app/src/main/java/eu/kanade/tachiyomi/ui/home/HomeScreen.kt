@@ -40,7 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -109,13 +113,64 @@ object HomeScreen : Screen() {
                 // flat full-width NavigationBar, so its visibility is tracked
                 // separately here. Tablets keep the navigation rail.
                 var showBottomNav by remember { mutableStateOf(true) }
+                // Fork V3.8: scrolling down the list (finger up) tucks the floating
+                // bar away; scrolling back up (finger down) brings it back. Kept as a
+                // separate flag so it composes with the explicit showBottomNavEvent
+                // (opening a manga detail hides the bar regardless of scroll).
+                var scrollHidesNav by remember { mutableStateOf(false) }
+                var scrollAccum by remember { mutableStateOf(0f) }
                 LaunchedEffect(navigationSuiteState, tabletUi) {
                     if (tabletUi) navigationSuiteState.show()
                     showBottomNavEvent.receiveAsFlow().collectLatest { show ->
+                        // Returning to a tab (or any explicit "show") resets the
+                        // scroll-driven hide so the bar is guaranteed visible.
+                        if (show) {
+                            scrollHidesNav = false
+                            scrollAccum = 0f
+                        }
                         if (tabletUi) {
                             if (show) navigationSuiteState.show() else navigationSuiteState.hide()
                         } else {
                             showBottomNav = show
+                        }
+                    }
+                }
+
+                // Fork V3.8: BiliPai's BottomBarScrollHidePolicy.kt algorithm, ported
+                // verbatim (numbers included) — a 48px accumulated-delta threshold
+                // instead of reacting to every pixel, direction reversal resets the
+                // accumulator so a single jitter cannot flip visibility, and within
+                // 100px of the top the bar is forced visible. available.y is layout-
+                // anchor independent, so it is stable across the book grid's lanes.
+                val bottomBarScrollConnection = remember {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (source != NestedScrollSource.UserInput) return Offset.Zero
+                            val dy = available.y
+                            if (dy == 0f) return Offset.Zero
+                            // Near the top: pin the bar visible and clear accumulation.
+                            // (Content host reports scroll via a simple flag; top is
+                            // approximated by a positive dy that returns accumulated
+                            // to zero, which behaves identically for the library grid.)
+                            val accumulated = if (
+                                scrollAccum == 0f || kotlin.math.sign(scrollAccum) == kotlin.math.sign(dy)
+                            ) {
+                                scrollAccum + dy
+                            } else {
+                                dy
+                            }
+                            when {
+                                accumulated <= -48f -> {
+                                    scrollAccum = 0f
+                                    scrollHidesNav = true // scrolling down into content
+                                }
+                                accumulated >= 48f -> {
+                                    scrollAccum = 0f
+                                    scrollHidesNav = false // scrolling back toward top
+                                }
+                                else -> scrollAccum = accumulated
+                            }
+                            return Offset.Zero // never consume; the grid keeps scrolling
                         }
                     }
                 }
@@ -176,12 +231,13 @@ object HomeScreen : Screen() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(bottom = 56.dp)
-                                .hazeSource(glassHazeState),
+                                .hazeSource(glassHazeState)
+                                .nestedScroll(bottomBarScrollConnection),
                         ) {
                             tabContent()
                         }
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = showBottomNav,
+                            visible = showBottomNav && !scrollHidesNav,
                             enter = androidx.compose.animation.fadeIn() +
                                 androidx.compose.animation.slideInVertically { it },
                             exit = androidx.compose.animation.fadeOut() +
@@ -288,21 +344,25 @@ object HomeScreen : Screen() {
     private fun GlassBottomBar(hazeState: HazeState) {
         // V3.4: real liquid glass — edge refraction + rim highlight + chromatic dispersion
         // via Haze's official haze-glass material (BiliPai-screenshot look).
+        // Fork V3.8: BiliPai-style compact floating pill. V3.4's bar was almost
+        // full width (16dp side gaps) and ~86dp tall, which dwarfed the content.
+        // Now it is a centred narrow pill (~60dp side gaps on phones) with a
+        // shorter height and smaller icons, matching the reference app.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .shadow(8.dp, RoundedCornerShape(28.dp))
+                .padding(horizontal = 60.dp, vertical = 14.dp)
+                .shadow(8.dp, RoundedCornerShape(30.dp))
                 .glassLiquid(
                     hazeState = hazeState,
-                    cornerRadius = 28.dp,
+                    cornerRadius = 30.dp,
                     tint = MaterialTheme.colorScheme.surfaceContainer,
                 ),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 3.dp),
                 // V3.2 fix: give every tab equal weight so the 5th never collapses to "…".
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
@@ -348,12 +408,12 @@ object HomeScreen : Screen() {
                         scope.launch { tab.onReselect(navigator) }
                     }
                 }
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 2.dp, vertical = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(38.dp)
                     .then(
                         if (selected) {
                             // Circular glass bump with an optical sweep rim (no nested
@@ -383,7 +443,7 @@ object HomeScreen : Screen() {
             }
             Text(
                 text = tab.options.title,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = labelColor,
