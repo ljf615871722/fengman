@@ -309,6 +309,12 @@ dependencies {
     implementation(libs.bundles.markdown)
     implementation(libs.materialKolor)
 
+    // Fork (personal use, V3): Haze 2 — real backdrop blur for the
+    // liquid-glass bottom bar (Maven Central, Apache-2.0, no auth needed).
+    implementation(libs.haze)
+    implementation(libs.haze.blur)
+    implementation(libs.haze.blur.materials)
+
     // Logging
     implementation(libs.logcat)
 

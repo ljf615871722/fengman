@@ -3,13 +3,14 @@ package eu.kanade.tachiyomi.ui.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -17,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +49,8 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabNavigator
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.ui.browse.BrowseTab
@@ -132,6 +135,13 @@ object HomeScreen : Screen() {
                     }
                 }
 
+                // Fork (personal use, V3): one Haze state for the whole home
+                // screen. The tab content below is the blur source, so the
+                // floating glass bottom bar really blurs the covers
+                // scrolling behind it (Android 12+; older phones keep the
+                // V2 translucent pill via the fallback in glassBlur).
+                val glassHazeState = rememberGlassHazeState()
+
                 if (tabletUi) {
                     NavigationSuiteScaffold(
                         navigationSuiteType = NavigationSuiteType.NavigationRail,
@@ -148,23 +158,35 @@ object HomeScreen : Screen() {
                         tabContent()
                     }
                 } else {
-                    androidx.compose.material3.Scaffold(
-                        bottomBar = {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = showBottomNav,
-                                enter = androidx.compose.animation.fadeIn() +
-                                    androidx.compose.animation.slideInVertically { it },
-                                exit = androidx.compose.animation.fadeOut() +
-                                    androidx.compose.animation.slideOutVertically { it },
-                            ) {
-                                GlassBottomBar()
-                            }
-                        },
-                    ) { padding ->
-                        androidx.compose.foundation.layout.Box(
-                            modifier = Modifier.padding(padding),
+                    // Fork (personal use, V3): no outer Scaffold here on
+                    // purpose. A Scaffold would reserve the bottom-bar
+                    // height as content padding, so nothing would ever
+                    // scroll behind the pill and the real blur would have
+                    // nothing to blur. Instead the tab content fills the
+                    // whole window (inner screens handle their own status-
+                    // bar insets) and the glass bar floats over it. The
+                    // 56dp bottom inset leaves ~24dp of content peeking
+                    // out from under the pill while the last row stays
+                    // reachable; the bar still hides while selecting, via
+                    // the same showBottomNav event as before.
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 56.dp)
+                                .hazeSource(glassHazeState),
                         ) {
                             tabContent()
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showBottomNav,
+                            enter = androidx.compose.animation.fadeIn() +
+                                androidx.compose.animation.slideInVertically { it },
+                            exit = androidx.compose.animation.fadeOut() +
+                                androidx.compose.animation.slideOutVertically { it },
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        ) {
+                            GlassBottomBar(glassHazeState)
                         }
                     }
                 }
@@ -246,30 +268,32 @@ object HomeScreen : Screen() {
     }
 
     /**
-     * Fork (personal use, V2): "液态玻璃" floating bottom bar, phones only.
+     * Fork (personal use, V3): "液态玻璃" floating bottom bar, phones only.
      *
-     * Boss's reference (IT之家 app, dark theme): the bottom bar is a
-     * floating frosted-glass rounded pill sitting above the content with a
-     * gap — not a flat full-width bar stuck to the bottom edge. This is the
-     * same idea: a rounded (28dp) translucent surface, a faint light border
-     * for the glass edge, and a shadow, with 16dp side / 12dp bottom gaps.
-     * True backdrop blur is not available in stock Compose (Modifier.blur
-     * blurs the element itself, not what is behind it), so the frosted look
-     * is faked with a translucent surface colour — it reads as glass on a
-     * dark theme and as a light pill on a light theme.
-     * The selected tab gets a pill indicator behind its icon, like the
-     * Material3 navigation bar. Tablets keep the navigation rail above.
+     * Boss's reference (IT之家 app, dark theme, and the BiliPai app he
+     * shared): the bottom bar is a floating frosted-glass rounded pill
+     * sitting above the content with a gap — not a flat full-width bar
+     * stuck to the bottom edge. V2 faked this with a translucent surface
+     * colour; V3 uses real backdrop blur via Haze 2 ([glassBlur]): the
+     * covers scrolling behind the pill are actually blurred (Android 12+;
+     * below that the V2 translucent pill is the fallback). The pill keeps
+     * its 28dp corners, 16dp side / 12dp bottom gaps, faint light border,
+     * shadow, and the pill indicator behind the selected tab's icon.
+     * Tablets keep the navigation rail above.
      */
     @Composable
-    private fun GlassBottomBar() {
-        Surface(
+    private fun GlassBottomBar(hazeState: HazeState) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .shadow(8.dp, RoundedCornerShape(28.dp))
+                .glassBlur(
+                    hazeState = hazeState,
+                    shape = RoundedCornerShape(28.dp),
+                    tint = MaterialTheme.colorScheme.surfaceContainer,
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp)),
         ) {
             Row(
                 modifier = Modifier

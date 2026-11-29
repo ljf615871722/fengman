@@ -370,7 +370,7 @@ class LibraryViewModel(
      */
     fun getItemsForCategory(category: Category): List<LibraryItem> {
         val state = state.value
-        val ids = state.groupedFavorites[category].orEmpty()
+        val ids = state.getIdsForCategory(category)
         if (ids.isEmpty()) return emptyList()
         val sortedIds = sortedIdsForCategory(category, ids, state.libraryData)
         return sortedIds.mapNotNull { state.libraryData.favoritesById[it] }
@@ -979,6 +979,12 @@ class LibraryViewModel(
         // sorts a category lazily and caches it. These State helpers were
         // removed so nothing can accidentally read the raw, unsorted
         // groupedFavorites order.
+        // Fork (personal use, V2): the ViewModel's lazy per-category sort
+        // reads the raw ids through here so groupedFavorites can stay private.
+        fun getIdsForCategory(category: Category): List<Long> {
+            return groupedFavorites[category].orEmpty()
+        }
+
         fun getItemCountForCategory(category: Category): Int? {
             return if (showMangaCount || !searchQuery.isNullOrEmpty()) groupedFavorites[category]?.size else null
         }
