@@ -110,8 +110,11 @@ fun Modifier.glassLiquid(
                 chromaticAberrationStrength(0.12f)
                 alpha(1f)
             },
-            // Fixed half-resolution input keeps the 2055-book grid smooth while scrolling.
-            performanceMode = HazePerformanceMode.Fixed(0.5f),
+            // V3.7: sample at the lowest resolution so the full-screen cover
+            // grid capture stays cheap while scrolling. The pill is small, so
+            // visual quality loss is negligible; refraction/rim/dispersion
+            // parameters above are unchanged.
+            performanceMode = HazePerformanceMode.Performance,
         )
 }
 

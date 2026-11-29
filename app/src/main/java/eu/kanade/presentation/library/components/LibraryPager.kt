@@ -48,10 +48,11 @@ fun LibraryPager(
         state = state,
         verticalAlignment = Alignment.Top,
     ) { page ->
-        if (page !in ((state.currentPage - 1)..(state.currentPage + 1))) {
-            // To make sure only one offscreen page is being composed
-            return@HorizontalPager
-        }
+        // Fork V3.7: removed the hand-written `currentPage ± 1` guard. It read
+        // the LIVE currentPage, which flips mid-drag, so pages were composed
+        // and torn down repeatedly while swiping across the 2055-book grids,
+        // causing visible jank. HorizontalPager's own lazy composition already
+        // keeps only the visible page plus one neighbour, without thrashing.
         val category = getCategoryForPage(page)
         val items = getItemsForCategory(category)
 
