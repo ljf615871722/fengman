@@ -1,0 +1,49 @@
+name: Build fork APK
+
+# Personal-use fork build. Runs on every push to main and on manual dispatch.
+# Builds the standard release APK and uploads it as an artifact.
+# No signing secrets are needed: the release build uses the debug keystore
+# (see app/build.gradle.kts), so the APK installs fine for personal use.
+# This is separate from the upstream "Build & Test" workflow, which runs
+# spotless/tests and needs a GRADLE_ENCRYPTION_KEY secret this fork does not have.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build fork APK
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease -Pdist=ci
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mihon-fork-apk-${{ github.sha }}
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
