@@ -79,6 +79,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
@@ -202,11 +203,16 @@ class LibraryViewModel(
     }
         .distinctUntilChanged()
         .map { data ->
+            // Fork (personal use, V2): the library data changed, so the
+            // per-category sort cache is stale — drop it. Grouping below only
+            // buckets ids per category; sorting is now lazy per category
+            // (see [sortedIdsForCategory]) so switching tabs no longer
+            // re-sorts all 2055 items.
+            onLibraryDataChanged()
             Library(
                 data = data,
                 groupedFavorites = data.favorites
-                    .applyGrouping(data.categories, data.showSystemCategory)
-                    .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds),
+                    .applyGrouping(data.categories, data.showSystemCategory),
             )
         }
         .flowOn(Dispatchers.Default)
@@ -328,11 +334,84 @@ class LibraryViewModel(
             .associateWith { groupCache[it.id]?.toList().orEmpty() }
     }
 
-    private fun Map<Category, List</* LibraryItem */ Long>>.applySort(
+    // Fork (personal use, V2): per-category lazy sorting.
+    //
+    // Upstream sorted EVERY category on every library emission (one collator
+    // sort per category over all 2055 items), which is what made switching
+    // tabs feel laggy. Now grouping only buckets ids, and a category's ids
+    // are sorted the first time that category is actually shown (or used by
+    // selection), then cached. The cache is dropped whenever the library
+    // data changes, so a new sort mode / new manga is always picked up.
+    // The map is a ConcurrentHashMap and the version is volatile because the
+    // cache is filled on the main thread (composition) and dropped on the
+    // Default dispatcher (the library flow).
+    private data class SortCacheKey(
+        val categoryId: Long,
+        val sortType: LibrarySort.Type,
+        val ascending: Boolean,
+        val randomSeed: Int,
+        val dataVersion: Int,
+    )
+
+    private val sortedIdsCache = ConcurrentHashMap<SortCacheKey, List<Long>>()
+
+    @Volatile
+    private var libraryDataVersion = 0
+
+    private fun onLibraryDataChanged() {
+        libraryDataVersion++
+        sortedIdsCache.clear()
+    }
+
+    /**
+     * Fork (personal use, V2): items of one category, in display order.
+     * Only this category is sorted (and only once per library-data version);
+     * other categories are untouched until they are shown.
+     */
+    fun getItemsForCategory(category: Category): List<LibraryItem> {
+        val state = state.value
+        val ids = state.groupedFavorites[category].orEmpty()
+        if (ids.isEmpty()) return emptyList()
+        val sortedIds = sortedIdsForCategory(category, ids, state.libraryData)
+        return sortedIds.mapNotNull { state.libraryData.favoritesById[it] }
+    }
+
+    fun getItemsForCategoryId(categoryId: Long?): List<LibraryItem> {
+        if (categoryId == null) return emptyList()
+        val category = state.value.displayedCategories.find { it.id == categoryId }
+            ?: return emptyList()
+        return getItemsForCategory(category)
+    }
+
+    private fun sortedIdsForCategory(
+        category: Category,
+        ids: List<Long>,
+        data: LibraryData,
+    ): List<Long> {
+        val key = SortCacheKey(
+            categoryId = category.id,
+            sortType = category.sort.type,
+            ascending = category.sort.isAscending,
+            randomSeed = libraryPreferences.randomSortSeed.get(),
+            dataVersion = libraryDataVersion,
+        )
+        sortedIdsCache[key]?.let { return it }
+        val sorted = sortCategoryIds(category, ids, data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
+        sortedIdsCache[key] = sorted
+        return sorted
+    }
+
+    private fun sortCategoryIds(
+        category: Category,
+        ids: List<Long>,
         favoritesById: Map<Long, LibraryItem>,
         trackMap: Map<Long, List<Track>>,
         loggedInTrackerIds: Set<Long>,
-    ): Map<Category, List</* LibraryItem */ Long>> {
+    ): List<Long> {
+        if (category.sort.type == LibrarySort.Type.Random) {
+            return ids.shuffled(Random(libraryPreferences.randomSortSeed.get()))
+        }
+
         // The collator already ignores case, and lowercasing on every comparison is slow on large libraries
         val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { manga1, manga2 ->
             manga1.libraryManga.manga.title.compareToWithCollator(manga2.libraryManga.manga.title)
@@ -393,19 +472,13 @@ class LibraryViewModel(
             }
         }
 
-        return mapValues { (key, value) ->
-            if (key.sort.type == LibrarySort.Type.Random) {
-                return@mapValues value.shuffled(Random(libraryPreferences.randomSortSeed.get()))
-            }
+        val manga = ids.mapNotNull { favoritesById[it] }
 
-            val manga = value.mapNotNull { favoritesById[it] }
+        val comparator = category.sort.comparator()
+            .let { if (category.sort.isAscending) it else it.reversed() }
+            .thenComparator(sortAlphabetically)
 
-            val comparator = key.sort.comparator()
-                .let { if (key.sort.isAscending) it else it.reversed() }
-                .thenComparator(sortAlphabetically)
-
-            manga.sortedWith(comparator).map { it.id }
-        }
+        return manga.sortedWith(comparator).map { it.id }
     }
 
     private fun getLibraryItemPreferencesFlow(): Flow<ItemPreferences> {
@@ -699,7 +772,7 @@ class LibraryViewModel(
 
     fun getRandomLibraryItemForCurrentCategory(): LibraryItem? {
         val state = state.value
-        return state.getItemsForCategoryId(state.activeCategory?.id).randomOrNull()
+        return getItemsForCategoryId(state.activeCategory?.id).randomOrNull()
     }
 
     fun showSettingsDialog() {
@@ -743,7 +816,7 @@ class LibraryViewModel(
         val state = state.value
         selection.update { selection ->
             val newSelection = selection.mutate { list ->
-                val items = state.getItemsForCategoryId(category.id).fastMap { it.id }
+                val items = getItemsForCategoryId(category.id).fastMap { it.id }
                 val lastMangaIndex = lastSelection
                     ?.takeIf { it.categoryId == category.id && it.mangaId in list }
                     ?.let { items.indexOf(it.mangaId) }
@@ -770,7 +843,7 @@ class LibraryViewModel(
         val state = state.value
         selection.update { selection ->
             selection.mutate { list ->
-                state.getItemsForCategoryId(state.activeCategory?.id).map { it.id }.let(list::addAll)
+                getItemsForCategoryId(state.activeCategory?.id).map { it.id }.let(list::addAll)
             }
         }
     }
@@ -780,7 +853,7 @@ class LibraryViewModel(
         val state = state.value
         selection.update { selection ->
             selection.mutate { list ->
-                val itemIds = state.getItemsForCategoryId(state.activeCategory?.id).fastMap { it.id }
+                val itemIds = getItemsForCategoryId(state.activeCategory?.id).fastMap { it.id }
                 val (toRemove, toAdd) = itemIds.partition { it in list }
                 list.removeAll(toRemove)
                 list.addAll(toAdd)
@@ -901,16 +974,11 @@ class LibraryViewModel(
 
         val selectedManga by lazy { selection.mapNotNull { libraryData.favoritesById[it]?.libraryManga?.manga } }
 
-        fun getItemsForCategoryId(categoryId: Long?): List<LibraryItem> {
-            if (categoryId == null) return emptyList()
-            val category = displayedCategories.find { it.id == categoryId } ?: return emptyList()
-            return getItemsForCategory(category)
-        }
-
-        fun getItemsForCategory(category: Category): List<LibraryItem> {
-            return groupedFavorites[category].orEmpty().mapNotNull { libraryData.favoritesById[it] }
-        }
-
+        // Fork (personal use, V2): the sorted per-category item lists live
+        // on the ViewModel now (LibraryViewModel.getItemsForCategory), which
+        // sorts a category lazily and caches it. These State helpers were
+        // removed so nothing can accidentally read the raw, unsorted
+        // groupedFavorites order.
         fun getItemCountForCategory(category: Category): Int? {
             return if (showMangaCount || !searchQuery.isNullOrEmpty()) groupedFavorites[category]?.size else null
         }

@@ -55,8 +55,9 @@ fun extensionsTab(
                 onClick = { navigator.push(ExtensionStoresScreen()) },
             ),
             // Fork: one-tap install of the E-Hentai source extension.
+            // V2: label in Chinese, as Boss asked (was "Quick setup" in V1).
             AppBar.OverflowAction(
-                title = "Quick setup",
+                title = "一键安装",
                 onClick = { extensionsViewModel.runQuickSetup() },
             ),
         ),
@@ -143,25 +144,26 @@ private fun QuickSetupDialog(
     onAddStore: () -> Unit,
     onDismissRequest: () -> Unit,
 ) {
+    // V2: all dialog text in Chinese, as Boss asked (was English in V1).
     // Plain-text labels on purpose — this fork adds no new i18n strings.
     val (title, body) = when (state) {
         is ExtensionsViewModel.QuickSetupState.Refreshing ->
-            "Quick setup" to "Refreshing the extension stores…"
+            "一键安装" to "正在刷新扩展商店…"
         is ExtensionsViewModel.QuickSetupState.Installing ->
-            "Quick setup" to "Installing ${state.currentName} (${state.done + 1} of ${state.total})…"
+            "一键安装" to "正在安装 ${state.currentName}（第 ${state.done + 1} 个，共 ${state.total} 个）…"
         is ExtensionsViewModel.QuickSetupState.Done -> {
-            val installed = state.installed.joinToString("\n").ifEmpty { "Nothing installed." }
+            val installed = state.installed.joinToString("\n").ifEmpty { "没有安装任何扩展。" }
             val failed = state.failed.joinToString("\n").takeIf { it.isNotEmpty() }
-                ?.let { "\n\nFailed:\n$it" }.orEmpty()
-            "Quick setup done" to "$installed$failed"
+                ?.let { "\n\n安装失败：\n$it" }.orEmpty()
+            "一键安装完成" to "$installed$failed"
         }
         is ExtensionsViewModel.QuickSetupState.NeedsStore -> {
-            val error = state.error?.let { "\n\nCould not add that store: $it" }.orEmpty()
-            "Quick setup" to
-                "No added extension store lists the E-Hentai extension. " +
-                "Paste your E-Hentai extension repo URL once below " +
-                "(the repo.json / index URL you already use in Extension Stores) " +
-                "and setup will retry.$error"
+            val error = state.error?.let { "\n\n添加商店失败：$it" }.orEmpty()
+            "一键安装" to
+                "已添加的扩展商店里没有 E-Hentai 扩展。" +
+                "请在下面粘贴一次你的 E-Hentai 扩展仓库地址" +
+                "（就是你在扩展商店里用的那个 repo.json / index 地址），" +
+                "然后安装会重试。$error"
         }
         is ExtensionsViewModel.QuickSetupState.Idle -> "" to ""
     }
@@ -175,7 +177,7 @@ private fun QuickSetupDialog(
                         modifier = Modifier.fillMaxWidth(),
                         value = storeUrl,
                         onValueChange = onStoreUrlChange,
-                        label = { Text(text = "Extension repo URL") },
+                        label = { Text(text = "扩展仓库地址") },
                         singleLine = true,
                     )
                 }
@@ -187,7 +189,7 @@ private fun QuickSetupDialog(
                     enabled = storeUrl.isNotBlank(),
                     onClick = onAddStore,
                 ) {
-                    Text(text = "Add store & retry")
+                    Text(text = "添加商店并重试")
                 }
             } else {
                 TextButton(onClick = onDismissRequest) {

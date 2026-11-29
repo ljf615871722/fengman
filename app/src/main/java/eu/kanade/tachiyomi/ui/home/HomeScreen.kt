@@ -3,10 +3,21 @@ package eu.kanade.tachiyomi.ui.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
@@ -18,9 +29,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -81,35 +98,24 @@ object HomeScreen : Screen() {
             // Provide usable navigator to content screen
             CompositionLocalProvider(LocalNavigator provides navigator) {
                 val tabletUi = isTabletUi()
-                val navigationSuiteType = if (tabletUi) {
-                    NavigationSuiteType.NavigationRail
-                } else {
-                    NavigationSuiteType.NavigationBar
-                }
                 val navigationSuiteState = rememberNavigationSuiteScaffoldState()
+                // Fork (personal use, V2): on phones the bottom bar is a
+                // floating "液态玻璃" pill (see GlassBottomBar below), not the
+                // flat full-width NavigationBar, so its visibility is tracked
+                // separately here. Tablets keep the navigation rail.
+                var showBottomNav by remember { mutableStateOf(true) }
                 LaunchedEffect(navigationSuiteState, tabletUi) {
                     if (tabletUi) navigationSuiteState.show()
                     showBottomNavEvent.receiveAsFlow().collectLatest { show ->
-                        if (tabletUi || show) {
-                            navigationSuiteState.show()
+                        if (tabletUi) {
+                            if (show) navigationSuiteState.show() else navigationSuiteState.hide()
                         } else {
-                            navigationSuiteState.hide()
+                            showBottomNav = show
                         }
                     }
                 }
 
-                NavigationSuiteScaffold(
-                    navigationSuiteType = navigationSuiteType,
-                    state = navigationSuiteState,
-                    navigationSuiteColors = NavigationSuiteDefaults.colors(
-                        navigationRailContainerColor = MaterialTheme.colorScheme
-                            .surfaceColorAtElevation(3.dp),
-                    ),
-                    navigationItemVerticalArrangement = Arrangement.Center,
-                    navigationItems = {
-                        TABS.fastForEach { NavigationSuiteItem(it, navigationSuiteType) }
-                    },
-                ) {
+                val tabContent: @Composable () -> Unit = {
                     AnimatedContent(
                         targetState = tabNavigator.current,
                         transitionSpec = {
@@ -122,6 +128,43 @@ object HomeScreen : Screen() {
                     ) {
                         tabNavigator.saveableState(key = "currentTab", it) {
                             it.Content()
+                        }
+                    }
+                }
+
+                if (tabletUi) {
+                    NavigationSuiteScaffold(
+                        navigationSuiteType = NavigationSuiteType.NavigationRail,
+                        state = navigationSuiteState,
+                        navigationSuiteColors = NavigationSuiteDefaults.colors(
+                            navigationRailContainerColor = MaterialTheme.colorScheme
+                                .surfaceColorAtElevation(3.dp),
+                        ),
+                        navigationItemVerticalArrangement = Arrangement.Center,
+                        navigationItems = {
+                            TABS.fastForEach { NavigationSuiteItem(it, NavigationSuiteType.NavigationRail) }
+                        },
+                    ) {
+                        tabContent()
+                    }
+                } else {
+                    androidx.compose.material3.Scaffold(
+                        bottomBar = {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showBottomNav,
+                                enter = androidx.compose.animation.fadeIn() +
+                                    androidx.compose.animation.slideInVertically { it },
+                                exit = androidx.compose.animation.fadeOut() +
+                                    androidx.compose.animation.slideOutVertically { it },
+                            ) {
+                                GlassBottomBar()
+                            }
+                        },
+                    ) { padding ->
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier.padding(padding),
+                        ) {
+                            tabContent()
                         }
                     }
                 }
@@ -200,6 +243,110 @@ object HomeScreen : Screen() {
             },
             badge = tabBadge(tab),
         )
+    }
+
+    /**
+     * Fork (personal use, V2): "液态玻璃" floating bottom bar, phones only.
+     *
+     * Boss's reference (IT之家 app, dark theme): the bottom bar is a
+     * floating frosted-glass rounded pill sitting above the content with a
+     * gap — not a flat full-width bar stuck to the bottom edge. This is the
+     * same idea: a rounded (28dp) translucent surface, a faint light border
+     * for the glass edge, and a shadow, with 16dp side / 12dp bottom gaps.
+     * True backdrop blur is not available in stock Compose (Modifier.blur
+     * blurs the element itself, not what is behind it), so the frosted look
+     * is faked with a translucent surface colour — it reads as glass on a
+     * dark theme and as a light pill on a light theme.
+     * The selected tab gets a pill indicator behind its icon, like the
+     * Material3 navigation bar. Tablets keep the navigation rail above.
+     */
+    @Composable
+    private fun GlassBottomBar() {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TABS.fastForEach { tab ->
+                    GlassBottomBarItem(tab = tab)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun GlassBottomBarItem(tab: eu.kanade.presentation.util.Tab) {
+        val tabNavigator = LocalTabNavigator.current
+        val navigator = LocalNavigator.currentOrThrow
+        val scope = rememberCoroutineScope()
+        val selected = tabNavigator.current::class == tab::class
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .clickable {
+                    if (!selected) {
+                        tabNavigator.current = tab
+                    } else {
+                        scope.launch { tab.onReselect(navigator) }
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = tab.options.icon!!,
+                    contentDescription = tab.options.title,
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                tabBadge(tab)?.let { badge ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 10.dp, y = (-6).dp),
+                    ) {
+                        badge()
+                    }
+                }
+            }
+            Text(
+                text = tab.options.title,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
     }
 
     @Composable

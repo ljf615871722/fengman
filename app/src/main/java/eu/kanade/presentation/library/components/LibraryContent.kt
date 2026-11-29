@@ -57,6 +57,8 @@ fun LibraryContent(
 
         val scope = rememberCoroutineScope()
         var isRefreshing by remember(pagerState.currentPage) { mutableStateOf(false) }
+        // Fork (personal use, V2): "全部分组" quick-jump dialog state.
+        var showCategoryJump by remember { mutableStateOf(false) }
 
         if (showPageTabs && categories.isNotEmpty() && (categories.size > 1 || !categories.first().isSystemCategory)) {
             LaunchedEffect(categories) {
@@ -71,6 +73,21 @@ fun LibraryContent(
                 onTabItemClick = {
                     scope.launch {
                         pagerState.animateScrollToPage(it)
+                    }
+                },
+                onShowAllCategories = { showCategoryJump = true },
+            )
+        }
+
+        if (showCategoryJump) {
+            CategoryJumpDialog(
+                categories = categories,
+                getItemCountForCategory = getItemCountForCategory,
+                onDismissRequest = { showCategoryJump = false },
+                onCategorySelected = { index ->
+                    showCategoryJump = false
+                    scope.launch {
+                        pagerState.animateScrollToPage(index)
                     }
                 },
             )

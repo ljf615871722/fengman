@@ -296,14 +296,14 @@ private fun ColumnScope.DisplayPage(
         pref = viewModel.libraryPreferences.categoryNumberOfItems,
     )
 
-    // Fork (personal use): large-library options for Boss's ~1000-entry library.
-    // Labels are plain text on purpose — this fork does not add new i18n strings.
+    // Fork (personal use): large-library options for Boss's library.
+    // V2: labels are in Chinese, as Boss asked (was English in V1).
     CheckboxItem(
-        label = "Auto-group by author",
+        label = "按作者自动分组",
         pref = viewModel.libraryPreferences.autoGroupByAuthor,
     )
     CheckboxItem(
-        label = "Low-memory mode (smaller cover cache)",
+        label = "低内存模式（缩小封面缓存）",
         pref = viewModel.libraryPreferences.lowMemoryMode,
     )
 }
