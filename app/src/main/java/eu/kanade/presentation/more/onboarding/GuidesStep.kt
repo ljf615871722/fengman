@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.material3.ButtonDefaults as M3ButtonDefaults
 import tachiyomi.presentation.core.components.material.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +70,7 @@ internal class GuidesStep(
                 onClick = onRestoreBackup,
                 // 墨卷：方角描边次按钮
                 shape = RectangleShape,
-                colors = ButtonDefaults.outlinedButtonColors(
+                colors = M3ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             ) {

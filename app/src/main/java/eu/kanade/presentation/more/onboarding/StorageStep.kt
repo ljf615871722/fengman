@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.material3.ButtonDefaults as M3ButtonDefaults
 import tachiyomi.presentation.core.components.material.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -132,7 +133,7 @@ internal class StorageStep : OnboardingStep {
                 onClick = { handler.openUri(SettingsDataScreen.HELP_URL) },
                 // 墨卷：方角描边次按钮
                 shape = RectangleShape,
-                colors = ButtonDefaults.outlinedButtonColors(
+                colors = M3ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             ) {
