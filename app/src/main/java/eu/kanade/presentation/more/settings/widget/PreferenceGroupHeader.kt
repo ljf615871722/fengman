@@ -17,13 +17,14 @@ fun PreferenceGroupHeader(title: String, highlighted: Boolean = false) {
         modifier = Modifier
             .fillMaxWidth()
             .highlightBackground(highlighted)
-            .padding(bottom = 8.dp, top = 14.dp),
+            .padding(bottom = 4.dp, top = 18.dp),
     ) {
         Text(
             text = title,
-            color = MaterialTheme.colorScheme.secondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
-            style = MaterialTheme.typography.bodyMedium,
+            // Fork V4: BiliPai section titles use titleSmall (14sp semibold).
+            style = MaterialTheme.typography.titleSmall,
         )
     }
 }

@@ -79,7 +79,10 @@ internal fun GlobalSearchContent(
                     title = fromSourceId?.let {
                         "▶ ${source.name}".takeIf { source.id == fromSourceId }
                     } ?: source.name,
-                    subtitle = LocaleHelper.getLocalizedDisplayName(source.lang),
+                    subtitle = buildString {
+                        append(LocaleHelper.getLocalizedDisplayName(source.lang))
+                        (result as? SearchItemResult.Success)?.result?.size?.let { append(" · $it") }
+                    },
                     onClick = { onClickSource(source) },
                     modifier = Modifier.animateItem(),
                 ) {

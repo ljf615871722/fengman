@@ -65,6 +65,9 @@ private fun BaseTachiyomiTheme(
                 isAmoled = isAmoled,
             )
         },
+        // Fork V4: inject modern shape + type scale (stock M3 defaults felt dated).
+        shapes = AppShapes,
+        typography = AppTypography,
         content = content,
     )
 }

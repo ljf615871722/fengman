@@ -31,6 +31,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.more.settings.widget.BiliPaiSettingsHeader
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -82,27 +83,39 @@ object SettingsMainScreen : Screen() {
         val topBarState = rememberTopAppBarState()
         // Fork V3.9: glass top bar — the list below is the Haze blur source.
         val glassHazeState = rememberGlassHazeState()
+        // Fork V4: BiliPai-style large header (circular back + big title + pill search).
+        // Only for the phone (single-pane) layout; tablets keep the compact AppBar.
+        val useLargeHeader = !twoPane
 
         Scaffold(
             topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topBarState),
             topBar = { scrollBehavior ->
-                AppBar(
-                    title = stringResource(MR.strings.label_settings),
-                    navigateUp = backPress::invoke,
-                    hazeState = glassHazeState,
-                    actions = {
-                        AppBarActions(
-                            listOf(
-                                AppBar.Action(
-                                    title = stringResource(MR.strings.action_search),
-                                    icon = MaterialSymbols.Rounded.Search,
-                                    onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
+                if (useLargeHeader) {
+                    BiliPaiSettingsHeader(
+                        title = stringResource(MR.strings.label_settings),
+                        navigateUp = backPress::invoke,
+                        onSearchClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
+                        searchPlaceholder = stringResource(MR.strings.action_search),
+                    )
+                } else {
+                    AppBar(
+                        title = stringResource(MR.strings.label_settings),
+                        navigateUp = backPress::invoke,
+                        hazeState = glassHazeState,
+                        actions = {
+                            AppBarActions(
+                                listOf(
+                                    AppBar.Action(
+                                        title = stringResource(MR.strings.action_search),
+                                        icon = MaterialSymbols.Rounded.Search,
+                                        onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
+                                    ),
                                 ),
-                            ),
-                        )
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
+                            )
+                        },
+                        scrollBehavior = scrollBehavior,
+                    )
+                }
             },
             containerColor = containerColor,
             content = { contentPadding ->

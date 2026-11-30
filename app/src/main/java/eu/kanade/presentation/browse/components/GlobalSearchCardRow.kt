@@ -36,8 +36,8 @@ fun GlobalSearchCardRow(
     }
 
     LazyRow(
-        contentPadding = PaddingValues(MaterialTheme.padding.small),
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(titles) {
             val title by getManga(it)
@@ -60,7 +60,7 @@ private fun MangaItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    Box(modifier = Modifier.width(96.dp)) {
+    Box(modifier = Modifier.width(116.dp)) {
         MangaComfortableGridItem(
             title = title,
             titleMaxLines = 3,
@@ -79,6 +79,8 @@ private fun MangaItem(
 private fun EmptyResultItem() {
     Text(
         text = stringResource(MR.strings.no_results_found),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .padding(
                 horizontal = MaterialTheme.padding.medium,

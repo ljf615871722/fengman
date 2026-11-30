@@ -13,10 +13,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -242,7 +255,9 @@ object HomeScreen : Screen() {
                                 androidx.compose.animation.slideInVertically { it },
                             exit = androidx.compose.animation.fadeOut() +
                                 androidx.compose.animation.slideOutVertically { it },
-                            modifier = Modifier.align(Alignment.BottomCenter),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 24.dp),
                         ) {
                             GlassBottomBar(glassHazeState)
                         }
@@ -326,44 +341,40 @@ object HomeScreen : Screen() {
     }
 
     /**
-     * Fork (personal use, V3): "液态玻璃" floating bottom bar, phones only.
+     * Fork (personal use, V4): BiliPai-style floating bottom bar, phones only.
      *
-     * Boss's reference (IT之家 app, dark theme, and the BiliPai app he
-     * shared): the bottom bar is a floating frosted-glass rounded pill
-     * sitting above the content with a gap — not a flat full-width bar
-     * stuck to the bottom edge. V2 faked this with a translucent surface
-     * colour; V3 uses real backdrop blur via Haze 2 ([glassBlur]); V3.4 adds the
-     * official Haze Glass liquid material ([glassLiquid]): the
-     * covers scrolling behind the pill are actually blurred (Android 12+;
-     * below that the V2 translucent pill is the fallback). The pill keeps
-     * its 28dp corners, 16dp side / 12dp bottom gaps, faint light border,
-     * shadow, and the pill indicator behind the selected tab's icon.
+     * Faithful port of BiliPai's AppNavigationBottomChrome / FrostedBottomBar:
+     * an OPAQUE surface-colour capsule (56dp tall, 28dp radius, 24dp bottom
+     * inset), filled/outline Material icons with a 49dp rounded selected
+     * indicator. The old glassLiquid version refracted the cover grid into
+     * grey/white bands; the opaque shell matches the reference exactly.
      * Tablets keep the navigation rail above.
      */
     @Composable
     private fun GlassBottomBar(hazeState: HazeState) {
-        // V3.4: real liquid glass — edge refraction + rim highlight + chromatic dispersion
-        // via Haze's official haze-glass material (BiliPai-screenshot look).
-        // Fork V3.8: BiliPai-style compact floating pill. V3.4's bar was almost
-        // full width (16dp side gaps) and ~86dp tall, which dwarfed the content.
-        // Now it is a centred narrow pill (~60dp side gaps on phones) with a
-        // shorter height and smaller icons, matching the reference app.
+        // Fork V4: faithful BiliPai floating dock. The reference bar is an OPAQUE
+        // surface-color capsule (bottomBarBlurEnabled=false in BiliPai source), NOT
+        // a transparent glass lens. That opaque fill is exactly why BiliPai shows a
+        // clean uniform shell with no content bleeding through — our old glassLiquid
+        // (4dp blur + 24dp refraction) refracted the cover-grid row boundaries into
+        // ugly horizontal grey/white bands. Copy the source geometry verbatim:
+        //   height 56dp, corner radius 28dp (half height), width = min(76dp*count+24dp,
+        //   screen-40dp) i.e. 20dp side margins, bottom inset 24dp (added by caller).
+        val count = TABS.size
+        val dockWidth = 76.dp * count + 24.dp
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 60.dp, vertical = 14.dp)
-                .shadow(8.dp, RoundedCornerShape(30.dp))
-                .glassLiquid(
-                    hazeState = hazeState,
-                    cornerRadius = 30.dp,
-                    tint = MaterialTheme.colorScheme.surfaceContainer,
-                ),
+                .width(dockWidth)
+                .widthIn(max = 340.dp)
+                .height(56.dp)
+                .shadow(8.dp, RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 3.dp),
-                // V3.2 fix: give every tab equal weight so the 5th never collapses to "…".
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 TABS.fastForEach { tab ->
@@ -376,6 +387,17 @@ object HomeScreen : Screen() {
         }
     }
 
+    /** BiliPai source: selected = Icons.Filled.*, unselected = Icons.Outlined.* (L5653-5658). */
+    @Composable
+    private fun tabIcon(tab: eu.kanade.presentation.util.Tab, selected: Boolean): androidx.compose.ui.graphics.vector.ImageVector = when (tab) {
+        LibraryTab -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
+        UpdatesTab -> if (selected) Icons.Filled.Notifications else Icons.Outlined.NotificationsNone
+        HistoryTab -> if (selected) Icons.Filled.History else Icons.Outlined.History
+        BrowseTab -> if (selected) Icons.Filled.TravelExplore else Icons.Outlined.TravelExplore
+        MoreTab -> Icons.Filled.MoreHoriz
+        else -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
+    }
+
     @Composable
     private fun GlassBottomBarItem(
         tab: eu.kanade.presentation.util.Tab,
@@ -385,19 +407,11 @@ object HomeScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
         val selected = tabNavigator.current::class == tab::class
-        val isDark = isSystemInDarkTheme()
-        // BiliPai look: selected tab icon sits on a circular glass bump and INVERTS to dark;
-        // unselected icons stay white. Same on light or dark theme the pill stays legible.
-        val iconTint = if (selected) {
-            Color(0xFF232328)
-        } else {
-            if (isDark) Color.White.copy(alpha = 0.92f) else Color(0xFF5A5C63)
-        }
-        val labelColor = if (selected) {
-            if (isDark) Color.White else Color(0xFF232328)
-        } else {
-            if (isDark) Color.White.copy(alpha = 0.86f) else Color(0xFF5A5C63)
-        }
+        // BiliPai colors (L4743-4748): selected icon/text = accent (themePrimary),
+        // unselected = secondaryText (onSurfaceVariant).
+        val selectedColor = MaterialTheme.colorScheme.primary
+        val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+        val contentColor = if (selected) selectedColor else unselectedColor
         Column(
             modifier = modifier
                 .clip(RoundedCornerShape(16.dp))
@@ -408,34 +422,33 @@ object HomeScreen : Screen() {
                         scope.launch { tab.onReselect(navigator) }
                     }
                 }
-                .padding(horizontal = 2.dp, vertical = 3.dp),
+                .padding(vertical = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // BiliPai selected indicator: 49dp-tall capsule (56*56/64), idle tint
+            // alpha 0.1f (L650-656, L1391-1397). Icon 24dp, filled when selected.
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .then(
-                        if (selected) {
-                            // Circular glass bump with an optical sweep rim (no nested
-                            // refraction, which would create dark seams — see BiliPai's
-                            // "黑虾线" rule). Drawn on top of the liquid-glass pill.
-                            Modifier.drawLiquidIndicator(isDark)
-                        } else {
-                            Modifier
-                        },
+                    .height(49.dp)
+                    .fillMaxWidth()
+                    .background(
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        else Color.Transparent,
+                        shape = RoundedCornerShape(24.5.dp),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = tab.options.icon!!,
+                    imageVector = tabIcon(tab, selected),
                     contentDescription = tab.options.title,
-                    tint = iconTint,
+                    modifier = Modifier.size(24.dp),
+                    tint = contentColor,
                 )
                 tabBadge(tab)?.let { badge ->
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = 8.dp, y = (-4).dp),
+                            .offset(x = 8.dp, y = (-2).dp),
                     ) {
                         badge()
                     }
@@ -446,7 +459,7 @@ object HomeScreen : Screen() {
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = labelColor,
+                color = contentColor,
             )
         }
     }
