@@ -37,11 +37,15 @@ fun DeleteChaptersDialog(
     onDismissRequest: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    // 墨卷：标题宋体朱砂点题，正文次级墨色，按钮方角平铺（继承全局令牌）
     AlertDialog(
         onDismissRequest = onDismissRequest,
         dismissButton = {
             TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_cancel))
+                Text(
+                    text = stringResource(MR.strings.action_cancel),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         confirmButton = {
@@ -51,14 +55,25 @@ fun DeleteChaptersDialog(
                     onConfirm()
                 },
             ) {
-                Text(text = stringResource(MR.strings.action_ok))
+                Text(
+                    text = stringResource(MR.strings.action_ok),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         },
         title = {
-            Text(text = stringResource(MR.strings.are_you_sure))
+            Text(
+                text = stringResource(MR.strings.are_you_sure),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
         },
         text = {
-            Text(text = stringResource(MR.strings.confirm_delete_chapters))
+            Text(
+                text = stringResource(MR.strings.confirm_delete_chapters),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         },
     )
 }
@@ -81,9 +96,16 @@ fun SetIntervalDialog(
         }
     }
 
+    // 墨卷：标题宋体朱砂，说明文字次级墨色；选择器容器保持现有行为
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text(stringResource(MR.strings.pref_library_update_smart_update)) },
+        title = {
+            Text(
+                stringResource(MR.strings.pref_library_update_smart_update),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        },
         text = {
             Column {
                 if (nextUpdateDays != null && nextUpdateDays >= 0 && interval >= 0) {
@@ -101,10 +123,14 @@ fun SetIntervalDialog(
                                 interval.absoluteValue,
                             ),
                         ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Text(
                         stringResource(MR.strings.manga_interval_expected_update_null),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.height(MaterialTheme.padding.small))
@@ -138,7 +164,10 @@ fun SetIntervalDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_cancel))
+                Text(
+                    text = stringResource(MR.strings.action_cancel),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         confirmButton = {
@@ -146,7 +175,10 @@ fun SetIntervalDialog(
                 onValueChanged?.invoke(selectedInterval)
                 onDismissRequest()
             }) {
-                Text(text = stringResource(MR.strings.action_ok))
+                Text(
+                    text = stringResource(MR.strings.action_ok),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         },
     )

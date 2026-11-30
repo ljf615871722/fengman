@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import dev.chrisbanes.haze.hazeSource
@@ -120,9 +121,11 @@ fun UpdateScreen(
                     indicatorPadding = contentPadding,
                 ) {
                     if (state.items.isEmpty()) {
+                        // 墨卷空状态：刊头与空提示同栏，左右留白、两端对齐，克制无圆角。
                         Column(
                             modifier = Modifier
                                 .padding(contentPadding)
+                                .padding(horizontal = 16.dp)
                                 .fillMaxSize(),
                         ) {
                             UpdatesLastUpdatedHeader(lastUpdated = lastUpdated)

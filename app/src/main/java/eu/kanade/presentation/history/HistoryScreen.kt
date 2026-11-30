@@ -3,12 +3,15 @@ package eu.kanade.presentation.history
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -86,9 +89,10 @@ fun HistoryScreen(
                 } else {
                     MR.strings.information_no_recent_manga
                 }
+                // 墨卷空状态：周围留白，与列表行的发丝线语言一致。
                 EmptyScreen(
                     stringRes = msg,
-                    modifier = Modifier.padding(contentPadding),
+                    modifier = Modifier.padding(contentPadding).padding(horizontal = 16.dp),
                 )
             } else {
                 HistoryScreenContent(
@@ -139,13 +143,20 @@ private fun HistoryScreenContent(
         ) { item ->
             when (item) {
                 is HistoryUiModel.Header -> {
+                    // 墨卷：日期分组之间留出刊行间距，标题样式沿用全局令牌。
                     ListGroupHeader(
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier.animateItem().padding(top = 16.dp),
                         text = relativeDateText(item.date),
                     )
                 }
                 is HistoryUiModel.Item -> {
                     val value = item.item
+                    // 墨卷：列表行方角无阴影，行间一道发丝线分隔。
+                    HorizontalDivider(
+                        modifier = Modifier.animateItem(),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = 1.dp,
+                    )
                     HistoryItem(
                         modifier = Modifier.animateItem(),
                         history = value,

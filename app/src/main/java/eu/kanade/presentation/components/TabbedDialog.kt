@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.BorderStroke
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,10 +55,11 @@ fun TabbedDialog(
 
         Column {
             Row {
+                // 墨卷：标签栏平铺于纸色底，选中指示走全局朱砂红令牌
                 PrimaryTabRow(
                     modifier = Modifier.weight(1f),
                     selectedTabIndex = pagerState.currentPage,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ) {
                     tabTitles.fastForEachIndexed { index, tab ->
                         Tab(
@@ -93,9 +96,12 @@ private fun MoreMenu(
                 contentDescription = stringResource(MR.strings.label_more),
             )
         }
+        // 墨卷：菜单方角 + 发丝线描边（继承全局形状令牌）
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            shape = MaterialTheme.shapes.small,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         ) {
             content { expanded = false }
         }

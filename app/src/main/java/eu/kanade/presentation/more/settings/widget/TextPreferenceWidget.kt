@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
@@ -37,8 +38,10 @@ fun TextPreferenceWidget(
                     text = subtitle,
                     modifier = Modifier
                         .padding(horizontal = PrefsHorizontalPadding)
+                        // 墨卷：副标题用次要色，不再靠整体透明度压暗
                         .secondaryItemAlpha(),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Serif),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 10,
                 )
             }

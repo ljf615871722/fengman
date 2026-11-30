@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DividerDefaults
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -116,7 +113,13 @@ private fun AppThemesList(
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     minLines = 2,
+                    // 墨卷：主题名选中朱砂红
                     style = MaterialTheme.typography.bodyMedium,
+                    color = if (currentTheme == appTheme) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                 )
             }
         }
@@ -132,18 +135,18 @@ fun AppThemePreviewItem(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(9f / 16f)
+            // 墨卷：方角预览卡，选中朱砂红粗边、未选中发丝线，无投影
             .border(
-                width = 4.dp,
+                width = if (selected) 3.dp else 1.dp,
                 color = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    DividerDefaults.color
+                    MaterialTheme.colorScheme.outlineVariant
                 },
-                shape = RoundedCornerShape(17.dp),
+                shape = RectangleShape,
             )
             .padding(4.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.background, RectangleShape)
             .clickable(onClick = onClick),
     ) {
         // App Bar
@@ -159,9 +162,10 @@ fun AppThemePreviewItem(
                     .fillMaxHeight(0.8f)
                     .weight(0.7f)
                     .padding(end = 4.dp)
+                    // 墨卷：预览内元素方角
                     .background(
                         color = MaterialTheme.colorScheme.onSurface,
-                        shape = MaterialTheme.shapes.small,
+                        shape = RectangleShape,
                     ),
             )
 
@@ -184,8 +188,8 @@ fun AppThemePreviewItem(
             modifier = Modifier
                 .padding(start = 8.dp, top = 2.dp)
                 .background(
-                    color = DividerDefaults.color,
-                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = RectangleShape,
                 )
                 .fillMaxWidth(0.5f)
                 .aspectRatio(MangaCover.Book.ratio),
@@ -193,8 +197,7 @@ fun AppThemePreviewItem(
             Row(
                 modifier = Modifier
                     .padding(4.dp)
-                    .size(width = 24.dp, height = 16.dp)
-                    .clip(RoundedCornerShape(5.dp)),
+                    .size(width = 24.dp, height = 16.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -220,6 +223,7 @@ fun AppThemePreviewItem(
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RectangleShape,
             ) {
                 Row(
                     modifier = Modifier
@@ -233,7 +237,7 @@ fun AppThemePreviewItem(
                             .size(17.dp)
                             .background(
                                 color = MaterialTheme.colorScheme.primary,
-                                shape = CircleShape,
+                                shape = RectangleShape,
                             ),
                     )
                     Box(
@@ -244,7 +248,7 @@ fun AppThemePreviewItem(
                             .weight(1f)
                             .background(
                                 color = MaterialTheme.colorScheme.onSurface,
-                                shape = MaterialTheme.shapes.small,
+                                shape = RectangleShape,
                             ),
                     )
                 }

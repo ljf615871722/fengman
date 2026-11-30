@@ -19,6 +19,7 @@ fun ReaderContentOverlay(
     colorBlendMode: BlendMode?,
     modifier: Modifier = Modifier,
 ) {
+    // 墨卷：本层仅做阅读器的亮度/滤镜叠加（功能色由参数传入），不改主题色，也不影响工具栏样式。
     if (brightness < 0) {
         val brightnessAlpha = remember(brightness) {
             abs(brightness) / 100f

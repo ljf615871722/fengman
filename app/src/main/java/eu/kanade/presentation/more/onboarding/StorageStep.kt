@@ -1,6 +1,8 @@
 package eu.kanade.presentation.more.onboarding
 
 import android.content.ActivityNotFoundException
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.screen.SettingsDataScreen
 import eu.kanade.tachiyomi.util.system.toast
@@ -56,7 +61,9 @@ internal class StorageStep : OnboardingStep {
         ) {
             Text(
                 text = "给漫画选个家",
-                style = MaterialTheme.typography.titleMedium,
+                // 墨卷：宋体小标题 + 朱砂红点题
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
+                color = MaterialTheme.colorScheme.primary,
             )
             Text(
                 text = "章节下载、备份都会放在这里，建议选一个专门的文件夹。",
@@ -64,10 +71,18 @@ internal class StorageStep : OnboardingStep {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            // 墨卷：当前目录方角发丝线卡片
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 8.dp)
+                    .background(MaterialTheme.colorScheme.surface, RectangleShape)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = RectangleShape,
+                    )
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -80,6 +95,7 @@ internal class StorageStep : OnboardingStep {
                 Text(
                     text = SettingsDataScreen.storageLocationText(storagePref),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
             }
@@ -93,6 +109,12 @@ internal class StorageStep : OnboardingStep {
                         context.toast(MR.strings.file_picker_error)
                     }
                 },
+                // 墨卷：朱砂红实心方角主按钮
+                shape = RectangleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
             ) {
                 Text(stringResource(MR.strings.onboarding_storage_action_select))
             }
@@ -108,6 +130,11 @@ internal class StorageStep : OnboardingStep {
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { handler.openUri(SettingsDataScreen.HELP_URL) },
+                // 墨卷：方角描边次按钮
+                shape = RectangleShape,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
             ) {
                 Text(stringResource(MR.strings.onboarding_storage_help_action))
             }

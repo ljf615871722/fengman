@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.History
@@ -53,10 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -366,16 +362,14 @@ object HomeScreen : Screen() {
             contentAlignment = Alignment.Center,
         ) {
             val dockWidth = minOf(76.dp * TABS.size + 24.dp, maxWidth - 40.dp)
-            val shape = RoundedCornerShape(28.dp)
+            // 枫漫 V4.2「墨卷」：方角白底 + 1.5dp 墨线描边，彻底去掉选中块阴影/胶囊底，
+            // 真机不再出现用户指出的"正方块阴影"。
             Box(
                 modifier = Modifier
                     .width(dockWidth)
                     .height(56.dp)
-                    // BiliPai shellShadowElevationDp is 0.6f (dark) / 0.8f (light). The V4.0
-                    // 8dp shadow painted a second grey capsule under the dock — the "重影".
-                    .shadow(0.8.dp, shape)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.5.dp, MaterialTheme.colorScheme.onSurface),
             ) {
                 Row(
                     modifier = Modifier
@@ -433,18 +427,16 @@ object HomeScreen : Screen() {
             },
             contentAlignment = Alignment.Center,
         ) {
-            // BiliPai selected indicator: 49dp-tall capsule (56*56/64), idle tint
-            // alpha 0.1f (L650-656, L1391-1397).
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(49.dp)
-                    .background(
-                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                        else Color.Transparent,
-                        shape = RoundedCornerShape(24.5.dp),
-                    ),
-            )
+            // 墨卷选中态：顶部 3dp 朱砂细线，不做任何色块/阴影/胶囊底。
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,

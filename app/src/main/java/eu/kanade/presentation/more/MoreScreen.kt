@@ -1,7 +1,9 @@
 package eu.kanade.presentation.more
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
@@ -69,8 +71,13 @@ fun MoreScreen(
                 )
             }
 
+            // 墨卷：分组之间留出刊行间距，朱砂红小标题样式沿用全局令牌。
+            // ListGroupHeader 自带发丝线，此处不再重复添加。
             item {
-                ListGroupHeader(text = "内容")
+                ListGroupHeader(
+                    modifier = Modifier.padding(top = 16.dp),
+                    text = "内容",
+                )
             }
 
             item {
@@ -124,8 +131,13 @@ fun MoreScreen(
                 )
             }
 
+            // 墨卷：分组之间留出刊行间距，朱砂红小标题样式沿用全局令牌。
+            // ListGroupHeader 自带发丝线，此处不再重复添加。
             item {
-                ListGroupHeader(text = "其它")
+                ListGroupHeader(
+                    modifier = Modifier.padding(top = 16.dp),
+                    text = "其它",
+                )
             }
 
             item {

@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -16,19 +17,22 @@ import androidx.compose.ui.unit.sp
  * slightly larger / heavier type scale at the single theme entry point so every
  * screen picks it up without touching individual components.
  */
+// 枫漫 V4.2「墨卷」：杂志编辑风，全方角、无阴影。
+// 封面/卡片一律直角，只保留徽标角标必要的几何；圆角归零后真机不再出现方块阴影感。
 internal val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp),
 )
 
 internal val AppTypography = Typography().run {
     copy(
         // Screen titles: bigger + heavier, matching the reference app's presence.
-        headlineSmall = headlineSmall.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+        // 墨卷刊头用宋体族，字面收得更紧；正文仍用系统黑体。
+        headlineSmall = headlineSmall.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+        titleLarge = titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif),
         titleMedium = titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
         titleSmall = titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
         // Preference rows: clearer hierarchy between title and subtitle.

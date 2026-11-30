@@ -2,7 +2,9 @@ package eu.kanade.presentation.manga.components
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -130,15 +132,26 @@ fun MangaCoverDialog(
                                     onDismissRequest = { expanded = false },
                                     offset = DpOffset(8.dp, 0.dp),
                                 ) {
+                                    // 墨卷：菜单文字统一墨色；删除项用朱砂红点明破坏性操作
                                     DropdownMenuItem(
-                                        text = { Text(text = stringResource(MR.strings.action_edit)) },
+                                        text = {
+                                            Text(
+                                                text = stringResource(MR.strings.action_edit),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        },
                                         onClick = {
                                             onEditClick(EditCoverAction.EDIT)
                                             expanded = false
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(text = stringResource(MR.strings.action_delete)) },
+                                        text = {
+                                            Text(
+                                                text = stringResource(MR.strings.action_delete),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        },
                                         onClick = {
                                             onEditClick(EditCoverAction.DELETE)
                                             expanded = false
@@ -197,10 +210,18 @@ fun MangaCoverDialog(
 
 @Composable
 private fun ActionsPill(content: @Composable () -> Unit) {
+    // 墨卷：动作条由胶囊改为方角平铺，底色取 surface，发丝线描边
     Row(
         modifier = Modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f)),
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                ),
+                shape = MaterialTheme.shapes.large,
+            ),
     ) {
         content()
     }

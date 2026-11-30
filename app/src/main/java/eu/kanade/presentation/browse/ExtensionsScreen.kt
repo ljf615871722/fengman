@@ -309,7 +309,7 @@ private fun ExtensionItem(
     }
 
     BaseBrowseItem(
-        // 枫漫 V4：列表项改为 surfaceContainerLow 平铺卡 + 淡描边 + 大圆角，扁平无重投影
+        // 墨卷：列表项为 surfaceContainerLow 平铺卡 + 发丝线描边，方角无重投影
         modifier = modifier
             .padding(horizontal = 12.dp, vertical = 5.dp)
             .clip(MaterialTheme.shapes.large)
@@ -357,7 +357,7 @@ private fun ExtensionItemContent(
             text = extension.name,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            // 枫漫 V4：扩展名改用 titleSmall（14sp SemiBold），贴合品牌标题层级
+            // 墨卷：扩展名用 titleSmall，贴合品牌标题层级
             style = MaterialTheme.typography.titleSmall,
         )
 
@@ -550,7 +550,7 @@ private fun ExtensionHeader(
             modifier = Modifier
                 .padding(vertical = 8.dp)
                 .weight(1f),
-            // 枫漫 V4：分组标题改用 titleSmall + 主色，替换 Mihon 遗留的 header（bodyMedium）样式
+            // 墨卷：分组标题用 titleSmall（宋体族）+ 朱砂红
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -590,13 +590,21 @@ private fun ExtensionNotLoadedDialog(
     onClickUninstall: () -> Unit,
     onDismissRequest: () -> Unit,
 ) {
+    // 墨卷：标题宋体朱砂，正文次级墨色，按钮方角平铺（继承全局令牌）
     AlertDialog(
         title = {
-            Text(text = stringResource(MR.strings.ext_not_loaded_dialog))
+            Text(
+                text = stringResource(MR.strings.ext_not_loaded_dialog),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
-                Text(text = stringResource(reason.descriptionRes))
+                Text(
+                    text = stringResource(reason.descriptionRes),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 if (reason is Extension.NotLoaded.Reason.Failed) {
                     Text(
@@ -623,12 +631,12 @@ private fun ExtensionNotLoadedDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_ok))
+                Text(text = stringResource(MR.strings.action_ok), color = MaterialTheme.colorScheme.primary)
             }
         },
         dismissButton = {
             TextButton(onClick = onClickUninstall) {
-                Text(text = stringResource(MR.strings.ext_uninstall))
+                Text(text = stringResource(MR.strings.ext_uninstall), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         onDismissRequest = onDismissRequest,
@@ -641,21 +649,26 @@ private fun ExtensionTrustDialog(
     onClickDismiss: () -> Unit,
     onDismissRequest: () -> Unit,
 ) {
+    // 墨卷：标题宋体朱砂，确认/卸载按钮方角平铺、主次分明
     AlertDialog(
         title = {
-            Text(text = stringResource(MR.strings.untrusted_extension))
+            Text(
+                text = stringResource(MR.strings.untrusted_extension),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
         },
         text = {
-            Text(text = stringResource(MR.strings.untrusted_extension_message))
+            Text(text = stringResource(MR.strings.untrusted_extension_message), color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
         confirmButton = {
             TextButton(onClick = onClickConfirm) {
-                Text(text = stringResource(MR.strings.ext_trust))
+                Text(text = stringResource(MR.strings.ext_trust), color = MaterialTheme.colorScheme.primary)
             }
         },
         dismissButton = {
             TextButton(onClick = onClickDismiss) {
-                Text(text = stringResource(MR.strings.ext_uninstall))
+                Text(text = stringResource(MR.strings.ext_uninstall), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         onDismissRequest = onDismissRequest,

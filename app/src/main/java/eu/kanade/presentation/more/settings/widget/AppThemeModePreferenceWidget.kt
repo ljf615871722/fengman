@@ -1,13 +1,22 @@
 package eu.kanade.presentation.more.settings.widget
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MultiChoiceSegmentedButtonRow
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import eu.kanade.domain.ui.model.ThemeMode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -25,21 +34,52 @@ internal fun AppThemeModePreferenceWidget(
 ) {
     BasePreferenceWidget(
         subcomponent = {
-            MultiChoiceSegmentedButtonRow(
+            // 墨卷：三段式方角选择器 —— 外框发丝线、选中朱砂红顶边、无圆角无投影
+            val scheme = MaterialTheme.colorScheme
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = PrefsHorizontalPadding),
+                    .padding(horizontal = PrefsHorizontalPadding)
+                    .height(48.dp)
+                    .border(width = 1.dp, color = scheme.outlineVariant, shape = RectangleShape),
             ) {
                 options.onEachIndexed { index, (mode, labelRes) ->
-                    SegmentedButton(
-                        checked = mode == value,
-                        onCheckedChange = { onItemClick(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index,
-                            options.size,
-                        ),
+                    val selected = mode == value
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clickable { onItemClick(mode) }
+                            .background(
+                                if (selected) scheme.primary else scheme.surface,
+                                RectangleShape,
+                            )
+                            // 墨卷：选项间发丝线分隔，选中格顶部再加朱砂红实线
+                            .drawBehind {
+                                if (index > 0) {
+                                    drawLine(
+                                        color = scheme.outlineVariant,
+                                        start = Offset(0f, 0f),
+                                        end = Offset(0f, size.height),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                }
+                                if (selected) {
+                                    drawLine(
+                                        color = scheme.primary,
+                                        start = Offset(0f, 0f),
+                                        end = Offset(size.width, 0f),
+                                        strokeWidth = 3.dp.toPx(),
+                                    )
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(stringResource(labelRes))
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) scheme.onPrimary else scheme.onSurface,
+                        )
                     }
                 }
             }

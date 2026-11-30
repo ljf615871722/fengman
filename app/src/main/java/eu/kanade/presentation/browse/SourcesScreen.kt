@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -105,7 +106,7 @@ private fun SourceHeader(
         text = LocaleHelper.getSourceDisplayName(language, context),
         modifier = modifier
             .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
-        // 枫漫 V4：分组标题改用 titleSmall + 主色，替换 Mihon 遗留的 header（bodyMedium）样式
+        // 墨卷：分组标题用 titleSmall（宋体族）+ 朱砂红
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
@@ -120,7 +121,7 @@ private fun SourceItem(
     modifier: Modifier = Modifier,
 ) {
     BaseSourceItem(
-        // 枫漫 V4：列表项改为 surfaceContainerLow 平铺卡 + 淡描边 + 大圆角，扁平无重投影
+        // 墨卷：列表项为 surfaceContainerLow 平铺卡 + 发丝线描边，方角无重投影
         modifier = modifier
             .padding(horizontal = 12.dp, vertical = 5.dp)
             .fillMaxWidth()
@@ -162,7 +163,7 @@ private fun SourcePinButton(
     val tint = if (isPinned) {
         MaterialTheme.colorScheme.primary
     } else {
-        // 枫漫 V4：未置顶图标改用 onSurfaceVariant 派生色，保留原有 SECONDARY_ALPHA
+        // 墨卷：未置顶图标用 onSurfaceVariant 派生色，保留原有 SECONDARY_ALPHA
         MaterialTheme.colorScheme.onSurfaceVariant.copy(
             alpha = SECONDARY_ALPHA,
         )
@@ -184,9 +185,10 @@ fun SourceOptionsDialog(
     onClickDisable: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // 墨卷：对话框标题宋体朱砂，菜单项之间以发丝线分隔
     AlertDialog(
         title = {
-            Text(text = source.visualName)
+            Text(text = source.visualName, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
         },
         text = {
             Column {
@@ -199,6 +201,7 @@ fun SourceOptionsDialog(
                         .padding(vertical = 16.dp),
                 )
                 if (!source.isLocal()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Text(
                         text = stringResource(MR.strings.action_disable),
                         modifier = Modifier
