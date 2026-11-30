@@ -20,6 +20,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun InfoWidget(text: String) {

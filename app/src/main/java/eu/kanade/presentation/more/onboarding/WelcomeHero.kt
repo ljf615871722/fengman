@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import mihon.icons.materialsymbols.MaterialSymbols
 import tachiyomi.presentation.core.components.material.padding
+import mihon.icons.materialsymbols.rounded.CollectionsBookmark
 
 /**
  * 枫漫品牌化向导页头（V4.1）。
