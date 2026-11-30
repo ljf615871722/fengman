@@ -1,8 +1,13 @@
 package eu.kanade.presentation.reader.appbars
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -10,6 +15,7 @@ import mihon.icons.materialsymbols.rounded.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.theme.active
 
 @Composable
 fun ReaderTopBar(
@@ -23,58 +29,75 @@ fun ReaderTopBar(
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    AppBar(
-        modifier = modifier,
-        backgroundColor = Color.Transparent,
-        title = mangaTitle,
-        subtitle = chapterTitle,
-        navigateUp = navigateUp,
-        actions = {
-            AppBarActions(
-                actions = buildList {
-                    add(
-                        AppBar.Action(
-                            title = stringResource(
-                                if (bookmarked) {
-                                    MR.strings.action_remove_bookmark
+    // 枫漫 V4.1：半透明 surface 底 + 淡描边平铺卡，不再依赖全透明裸栏和重投影。
+    // 外层仍由 ReaderAppBars 统一控制显隐与点击区域（pointerInput 不在此处声明）。
+    val readerBarColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+    val activeColor = MaterialTheme.colorScheme.active
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = readerBarColor,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        ),
+    ) {
+        AppBar(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            backgroundColor = readerBarColor,
+            title = mangaTitle,
+            subtitle = chapterTitle,
+            navigateUp = navigateUp,
+            actions = {
+                AppBarActions(
+                    actions = buildList {
+                        add(
+                            AppBar.Action(
+                                title = stringResource(
+                                    if (bookmarked) {
+                                        MR.strings.action_remove_bookmark
+                                    } else {
+                                        MR.strings.action_bookmark
+                                    },
+                                ),
+                                icon = if (bookmarked) {
+                                    MaterialSymbols.RoundedFilled.Bookmark
                                 } else {
-                                    MR.strings.action_bookmark
+                                    MaterialSymbols.Rounded.Bookmark
                                 },
-                            ),
-                            icon = if (bookmarked) {
-                                MaterialSymbols.RoundedFilled.Bookmark
-                            } else {
-                                MaterialSymbols.Rounded.Bookmark
-                            },
-                            onClick = onToggleBookmarked,
-                        ),
-                    )
-                    onOpenInWebView?.let {
-                        add(
-                            AppBar.OverflowAction(
-                                title = stringResource(MR.strings.action_open_in_web_view),
-                                onClick = it,
+                                iconTint = activeColor.takeIf { bookmarked },
+                                onClick = onToggleBookmarked,
                             ),
                         )
-                    }
-                    onOpenInBrowser?.let {
-                        add(
-                            AppBar.OverflowAction(
-                                title = stringResource(MR.strings.action_open_in_browser),
-                                onClick = it,
-                            ),
-                        )
-                    }
-                    onShare?.let {
-                        add(
-                            AppBar.OverflowAction(
-                                title = stringResource(MR.strings.action_share),
-                                onClick = it,
-                            ),
-                        )
-                    }
-                },
-            )
-        },
-    )
+                        onOpenInWebView?.let {
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.action_open_in_web_view),
+                                    onClick = it,
+                                ),
+                            )
+                        }
+                        onOpenInBrowser?.let {
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.action_open_in_browser),
+                                    onClick = it,
+                                ),
+                            )
+                        }
+                        onShare?.let {
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.action_share),
+                                    onClick = it,
+                                ),
+                            )
+                        }
+                    },
+                )
+            },
+        )
+    }
 }

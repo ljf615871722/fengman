@@ -1,5 +1,6 @@
 package mihon.feature.migration.config
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -186,7 +188,8 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                                         MR.strings.migrationConfigScreen_availableHeader
                                     },
                                 ),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .padding(MaterialTheme.padding.medium)
                                     .animateItem(),
@@ -235,11 +238,8 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
         key: (MigrationSource) -> Any,
         onClick: () -> Unit,
     ) {
-        val shape = remember(firstItem, lastItem) {
-            val top = if (firstItem) 12.dp else 0.dp
-            val bottom = if (lastItem) 12.dp else 0.dp
-            RoundedCornerShape(top, top, bottom, bottom)
-        }
+        // 枫漫 V4.1：统一使用大圆角扁平卡，卡片之间以间距分隔（firstItem/lastItem 仅微调首尾留白）
+        val shape = MaterialTheme.shapes.large
 
         ReorderableItem(
             state = state,
@@ -248,8 +248,20 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
         ) { _ ->
             ElevatedCard(
                 shape = shape,
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
-                    .padding(horizontal = MaterialTheme.padding.medium)
+                    .padding(
+                        horizontal = MaterialTheme.padding.medium,
+                        vertical = if (firstItem) 4.dp else 2.dp,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = shape,
+                    )
                     .animateItem(),
             ) {
                 SourceItem(
@@ -260,10 +272,6 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                     onClick = onClick,
                 )
             }
-        }
-
-        if (!lastItem) {
-            HorizontalDivider(modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium))
         }
     }
 
@@ -301,7 +309,7 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                     text = source.name,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
                 if (showLanguage) {

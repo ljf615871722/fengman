@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.util.DisplayMetrics
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -250,7 +252,8 @@ private fun DetailsHeader(
 
             Text(
                 text = extension.name,
-                style = MaterialTheme.typography.headlineSmall,
+                // 枫漫 V4：扩展详情主标题改用 titleLarge（22sp SemiBold），替换 headlineSmall
+                style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center,
             )
 
@@ -285,13 +288,19 @@ private fun DetailsHeader(
             }
         }
 
+        // 枫漫 V4：信息区改为 surfaceContainerLow 平铺卡 + 淡描边 + 大圆角
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = MaterialTheme.padding.medium,
-                    vertical = MaterialTheme.padding.small,
-                ),
+                .padding(horizontal = MaterialTheme.padding.medium, vertical = 5.dp)
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    shape = MaterialTheme.shapes.large,
+                )
+                .padding(vertical = MaterialTheme.padding.small),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -399,7 +408,8 @@ private fun InfoText(
             text = secondaryText + if (onClick != null) " ⓘ" else "",
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+            // 枫漫 V4：次要文字改用 onSurfaceVariant 派生色（原为 onSurface.copy(alpha = 0.5f)）
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

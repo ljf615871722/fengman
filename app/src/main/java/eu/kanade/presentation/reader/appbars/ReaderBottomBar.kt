@@ -1,13 +1,20 @@
 package eu.kanade.presentation.reader.appbars
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import mihon.icons.custommaterialsymbols.CustomMaterialSymbols
@@ -29,38 +36,67 @@ fun ReaderBottomBar(
     onClickSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // 枫漫 V4.1：半透明 surface 底 + 淡描边平铺卡；图标统一用实色 onSurfaceVariant，
+    // 关闭裁边时不再用弱化的 tint 表达，保证工具栏图标清晰可读。
+    val readerBarColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
         modifier = modifier
+            .fillMaxWidth()
             .pointerInput(Unit) {},
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+        shape = MaterialTheme.shapes.large,
+        color = readerBarColor,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        ),
     ) {
-        IconButton(onClick = onClickReadingMode) {
-            Icon(
-                imageVector = readingMode.icon,
-                contentDescription = stringResource(MR.strings.viewer),
-            )
-        }
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onClickReadingMode,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
+            ) {
+                Icon(
+                    imageVector = readingMode.icon,
+                    contentDescription = stringResource(MR.strings.viewer),
+                )
+            }
 
-        IconButton(onClick = onClickOrientation) {
-            Icon(
-                imageVector = orientation.icon,
-                contentDescription = stringResource(MR.strings.rotation_type),
-            )
-        }
+            IconButton(
+                onClick = onClickOrientation,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
+            ) {
+                Icon(
+                    imageVector = orientation.icon,
+                    contentDescription = stringResource(MR.strings.rotation_type),
+                )
+            }
 
-        IconButton(onClick = onClickCropBorder) {
-            Icon(
-                imageVector = if (cropEnabled) MaterialSymbols.Rounded.Crop else CustomMaterialSymbols.Rounded.CropOff,
-                contentDescription = stringResource(MR.strings.pref_crop_borders),
-            )
-        }
+            IconButton(
+                onClick = onClickCropBorder,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
+            ) {
+                Icon(
+                    imageVector = if (cropEnabled) MaterialSymbols.Rounded.Crop else CustomMaterialSymbols.Rounded.CropOff,
+                    contentDescription = stringResource(MR.strings.pref_crop_borders),
+                )
+            }
 
-        IconButton(onClick = onClickSettings) {
-            Icon(
-                imageVector = MaterialSymbols.Rounded.Settings,
-                contentDescription = stringResource(MR.strings.action_settings),
-            )
+            IconButton(
+                onClick = onClickSettings,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Settings,
+                    contentDescription = stringResource(MR.strings.action_settings),
+                )
+            }
         }
     }
 }

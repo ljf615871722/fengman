@@ -10,6 +10,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -310,12 +311,20 @@ fun WebViewScreenContent(
 
                     if (showCloudflareHelp) {
                         Surface(
-                            modifier = Modifier.padding(8.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    shape = MaterialTheme.shapes.large,
+                                ),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                         ) {
                             WarningBanner(
                                 textRes = MR.strings.information_cloudflare_help,
                                 modifier = Modifier
-                                    .clip(MaterialTheme.shapes.small)
+                                    .clip(MaterialTheme.shapes.large)
                                     .clickable {
                                         uriHandler.openUri(
                                             "https://mihon.app/docs/guides/troubleshooting/#cloudflare",
@@ -327,12 +336,14 @@ fun WebViewScreenContent(
                 }
                 when (val loadingState = currentWindow.state.loadingState) {
                     is LoadingState.Initializing -> LinearProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter),
                     )
                     is LoadingState.Loading -> LinearProgressIndicator(
                         progress = { loadingState.progress },
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter),

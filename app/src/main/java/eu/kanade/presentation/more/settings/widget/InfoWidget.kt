@@ -1,14 +1,17 @@
 package eu.kanade.presentation.more.settings.widget
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -26,16 +29,26 @@ internal fun InfoWidget(text: String) {
                 horizontal = PrefsHorizontalPadding,
                 vertical = MaterialTheme.padding.medium,
             )
-            .secondaryItemAlpha(),
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
+            // 枫漫 V4.1：信息提示用 surfaceContainerLow 平铺卡 + 淡描边，无厚重投影
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(
+                horizontal = MaterialTheme.padding.medium,
+                vertical = MaterialTheme.padding.medium,
+            ),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
         Icon(
             imageVector = MaterialSymbols.Rounded.Info,
             contentDescription = null,
+            // 枫漫 V4.1：提示图标用品牌主色
+            tint = MaterialTheme.colorScheme.primary,
         )
         Text(
             text = text,
-            style = MaterialTheme.typography.bodySmall,
+            // 枫漫 V4.1：说明文字升到 bodyMedium 14sp，改善可读性
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

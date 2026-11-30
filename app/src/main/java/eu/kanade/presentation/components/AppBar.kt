@@ -1,6 +1,7 @@
 package eu.kanade.presentation.components
 
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
@@ -26,7 +27,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTooltipState
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -49,10 +49,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
-import eu.kanade.tachiyomi.ui.home.glassTopBar
 import kotlinx.coroutines.flow.drop
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
@@ -139,16 +137,10 @@ fun AppBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
     hazeState: HazeState? = null,
 ) {
-    // Fork V3.9: when a haze state is supplied, draw the bar as frosted glass
-    // over the scrolling content instead of an opaque surface.
-    val glassTint = MaterialTheme.colorScheme.surface
-    val barModifier = if (hazeState != null) {
-        modifier.glassTopBar(hazeState = hazeState, tint = glassTint)
-    } else {
-        modifier
-    }
+    // 枫漫 V4.1：顶栏统一实色（surfaceContainerLow），去掉 V3.9 的 Haze 模糊。
+    // hazeState 参数保留以兼容全部调用方（28 处），但不再参与绘制。
     Column(
-        modifier = barModifier,
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         TopAppBar(
             navigationIcon = {
@@ -170,12 +162,7 @@ fun AppBar(
             title = titleContent,
             actions = actions,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = when {
-                    hazeState != null -> Color.Transparent
-                    else -> backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
-                        elevation = if (isActionMode) 3.dp else 0.dp,
-                    )
-                },
+                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
             ),
             scrollBehavior = scrollBehavior,
         )
@@ -192,6 +179,8 @@ fun AppBarTitle(
         title?.let {
             Text(
                 text = it,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

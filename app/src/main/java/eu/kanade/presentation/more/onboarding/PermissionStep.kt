@@ -80,6 +80,12 @@ internal class PermissionStep : OnboardingStep {
         }
 
         Column {
+            Text(
+                text = "需要一点小权限",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+
             PermissionCheckbox(
                 title = stringResource(MR.strings.onboarding_permission_install_apps),
                 subtitle = stringResource(MR.strings.onboarding_permission_install_apps_description),

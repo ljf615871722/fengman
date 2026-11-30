@@ -1,6 +1,8 @@
 package eu.kanade.presentation.browse
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -306,7 +309,16 @@ private fun ExtensionItem(
     }
 
     BaseBrowseItem(
-        modifier = modifier,
+        // 枫漫 V4：列表项改为 surfaceContainerLow 平铺卡 + 淡描边 + 大圆角，扁平无重投影
+        modifier = modifier
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                shape = MaterialTheme.shapes.large,
+            ),
         onClickItem = { onClickItem(extension) },
         onLongClickItem = { onLongClickItem(extension) },
         icon = {
@@ -345,7 +357,8 @@ private fun ExtensionItemContent(
             text = extension.name,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
+            // 枫漫 V4：扩展名改用 titleSmall（14sp SemiBold），贴合品牌标题层级
+            style = MaterialTheme.typography.titleSmall,
         )
 
         if (store != null) {
@@ -537,7 +550,9 @@ private fun ExtensionHeader(
             modifier = Modifier
                 .padding(vertical = 8.dp)
                 .weight(1f),
-            style = MaterialTheme.typography.header,
+            // 枫漫 V4：分组标题改用 titleSmall + 主色，替换 Mihon 遗留的 header（bodyMedium）样式
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
         )
         action()
     }

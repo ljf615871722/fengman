@@ -9,14 +9,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -68,7 +71,6 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabNavigator
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
@@ -259,7 +261,7 @@ object HomeScreen : Screen() {
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 24.dp),
                         ) {
-                            GlassBottomBar(glassHazeState)
+                            GlassBottomBar()
                         }
                     }
                 }
@@ -351,37 +353,43 @@ object HomeScreen : Screen() {
      * Tablets keep the navigation rail above.
      */
     @Composable
-    private fun GlassBottomBar(hazeState: HazeState) {
-        // Fork V4: faithful BiliPai floating dock. The reference bar is an OPAQUE
-        // surface-color capsule (bottomBarBlurEnabled=false in BiliPai source), NOT
-        // a transparent glass lens. That opaque fill is exactly why BiliPai shows a
-        // clean uniform shell with no content bleeding through — our old glassLiquid
-        // (4dp blur + 24dp refraction) refracted the cover-grid row boundaries into
-        // ugly horizontal grey/white bands. Copy the source geometry verbatim:
-        //   height 56dp, corner radius 28dp (half height), width = min(76dp*count+24dp,
-        //   screen-40dp) i.e. 20dp side margins, bottom inset 24dp (added by caller).
-        val count = TABS.size
-        val dockWidth = 76.dp * count + 24.dp
-        Box(
-            modifier = Modifier
-                .width(dockWidth)
-                .widthIn(max = 340.dp)
-                .height(56.dp)
-                .shadow(8.dp, RoundedCornerShape(28.dp))
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    private fun GlassBottomBar() {
+        // Fork V4.1: geometry copied from BiliPai's resolveBiliPaiFloatingBottomBarWidth:
+        //   preferred = itemWidth(76dp) * count + contentPadding(12dp) * 2
+        //   widthCap  = container - minEdgePadding(20dp) * 2
+        //   width     = min(preferred, widthCap)
+        // The V4.0 build only had `.width(404dp).widthIn(max = 340dp)`; width() fixes the
+        // constraints first, so widthIn could never shrink it and the bar was pinned to the
+        // full window width with the rounded ends sliced off by the screen edges.
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
+            val dockWidth = minOf(76.dp * TABS.size + 24.dp, maxWidth - 40.dp)
+            val shape = RoundedCornerShape(28.dp)
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .width(dockWidth)
+                    .height(56.dp)
+                    // BiliPai shellShadowElevationDp is 0.6f (dark) / 0.8f (light). The V4.0
+                    // 8dp shadow painted a second grey capsule under the dock — the "重影".
+                    .shadow(0.8.dp, shape)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
-                TABS.fastForEach { tab ->
-                    GlassBottomBarItem(
-                        tab = tab,
-                        modifier = Modifier.weight(1f),
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                ) {
+                    TABS.fastForEach { tab ->
+                        GlassBottomBarItem(
+                            tab = tab,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                    }
                 }
             }
         }
@@ -412,55 +420,61 @@ object HomeScreen : Screen() {
         val selectedColor = MaterialTheme.colorScheme.primary
         val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
         val contentColor = if (selected) selectedColor else unselectedColor
-        Column(
-            modifier = modifier
-                .clip(RoundedCornerShape(16.dp))
-                .clickable {
-                    if (!selected) {
-                        tabNavigator.current = tab
-                    } else {
-                        scope.launch { tab.onReselect(navigator) }
-                    }
+        // BiliPai item slot: the 49dp indicator is a background layer, the icon+label
+        // stack is centred on top of it. V4.0 put the indicator inside the Column, so
+        // 49dp + label (~14dp) exceeded the 56dp shell and the labels were clipped away.
+        Box(
+            modifier = modifier.clickable {
+                if (!selected) {
+                    tabNavigator.current = tab
+                } else {
+                    scope.launch { tab.onReselect(navigator) }
                 }
-                .padding(vertical = 3.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            },
+            contentAlignment = Alignment.Center,
         ) {
             // BiliPai selected indicator: 49dp-tall capsule (56*56/64), idle tint
-            // alpha 0.1f (L650-656, L1391-1397). Icon 24dp, filled when selected.
+            // alpha 0.1f (L650-656, L1391-1397).
             Box(
                 modifier = Modifier
-                    .height(49.dp)
                     .fillMaxWidth()
+                    .height(49.dp)
                     .background(
                         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                         else Color.Transparent,
                         shape = RoundedCornerShape(24.5.dp),
                     ),
-                contentAlignment = Alignment.Center,
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    imageVector = tabIcon(tab, selected),
-                    contentDescription = tab.options.title,
-                    modifier = Modifier.size(24.dp),
-                    tint = contentColor,
-                )
-                tabBadge(tab)?.let { badge ->
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 8.dp, y = (-2).dp),
-                    ) {
-                        badge()
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = tabIcon(tab, selected),
+                        contentDescription = tab.options.title,
+                        modifier = Modifier.size(24.dp),
+                        tint = contentColor,
+                    )
+                    tabBadge(tab)?.let { badge ->
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 8.dp, y = (-2).dp),
+                        ) {
+                            badge()
+                        }
                     }
                 }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = tab.options.title,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = contentColor,
+                )
             }
-            Text(
-                text = tab.options.title,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = contentColor,
-            )
         }
     }
 

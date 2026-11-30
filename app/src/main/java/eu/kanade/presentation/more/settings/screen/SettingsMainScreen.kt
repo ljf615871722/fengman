@@ -79,7 +79,8 @@ object SettingsMainScreen : Screen() {
     fun Content(twoPane: Boolean) {
         val navigator = LocalNavigator.currentOrThrow
         val backPress = LocalBackPress.currentOrThrow
-        val containerColor = if (twoPane) getPalerSurface() else MaterialTheme.colorScheme.surface
+        // 枫漫 V4.1：单窗格页面底用 background，双窗格仍用派生色区分层级
+        val containerColor = if (twoPane) getPalerSurface() else MaterialTheme.colorScheme.background
         val topBarState = rememberTopAppBarState()
         // Fork V3.9: glass top bar — the list below is the Haze blur source.
         val glassHazeState = rememberGlassHazeState()
@@ -149,17 +150,19 @@ object SettingsMainScreen : Screen() {
                         var contentColor = LocalContentColor.current
                         if (twoPane) {
                             modifier = Modifier
-                                .padding(horizontal = 8.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .padding(horizontal = 12.dp)
+                                // 枫漫 V4.1：双栏选中卡片用 medium 16dp 圆角
+                                .clip(RoundedCornerShape(16.dp))
                                 .then(
                                     if (selected) {
-                                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                                        // 枫漫 V4.1：平铺卡 + 淡描边替代厚重色块
+                                        Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
                                     } else {
                                         Modifier
                                     },
                                 )
                             if (selected) {
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                contentColor = MaterialTheme.colorScheme.onSurface
                             }
                         }
                         CompositionLocalProvider(LocalContentColor provides contentColor) {

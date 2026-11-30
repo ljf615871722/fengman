@@ -54,7 +54,8 @@ private val defaultContent: @Composable RowScope.(Source, String?) -> Unit = { s
             text = source.name,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
+            // 枫漫 V4：源名改用 titleSmall（14sp SemiBold），贴合品牌标题层级
+            style = MaterialTheme.typography.titleSmall,
         )
         if (sourceLangString != null) {
             Text(
@@ -62,7 +63,9 @@ private val defaultContent: @Composable RowScope.(Source, String?) -> Unit = { s
                 text = sourceLangString,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                // 枫漫 V4：副标题用 bodySmall（12sp）+ onSurfaceVariant 派生色
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

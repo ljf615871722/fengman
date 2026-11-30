@@ -1,5 +1,7 @@
 package eu.kanade.presentation.browse
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.BaseSourceItem
@@ -102,7 +105,9 @@ private fun SourceHeader(
         text = LocaleHelper.getSourceDisplayName(language, context),
         modifier = modifier
             .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
-        style = MaterialTheme.typography.header,
+        // 枫漫 V4：分组标题改用 titleSmall + 主色，替换 Mihon 遗留的 header（bodyMedium）样式
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
     )
 }
 
@@ -115,7 +120,17 @@ private fun SourceItem(
     modifier: Modifier = Modifier,
 ) {
     BaseSourceItem(
-        modifier = modifier,
+        // 枫漫 V4：列表项改为 surfaceContainerLow 平铺卡 + 淡描边 + 大圆角，扁平无重投影
+        modifier = modifier
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                shape = MaterialTheme.shapes.large,
+            ),
         source = source,
         onClickItem = { onClickItem(source, Listing.Popular) },
         onLongClickItem = { onLongClickItem(source) },
@@ -147,7 +162,8 @@ private fun SourcePinButton(
     val tint = if (isPinned) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.onBackground.copy(
+        // 枫漫 V4：未置顶图标改用 onSurfaceVariant 派生色，保留原有 SECONDARY_ALPHA
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(
             alpha = SECONDARY_ALPHA,
         )
     }

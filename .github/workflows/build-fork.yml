@@ -14,8 +14,9 @@ name: Build fork APK
 #   task that runs 20-40 min with zero log lines, and dependency downloads
 #   are also silent. Progress was invisible, not absent.
 # - Release is the slow part: isMinifyEnabled + isShrinkResources (R8 with
-#   proguard-android-optimize) plus ABI splits (4 ABIs + universal APK =
-#   5 APKs) on a 2-core runner. R8 alone can take 15-30 min cold.
+#   proguard-android-optimize) plus ABI splits. Since V4.0 only arm64-v8a is
+#   built (no universal APK), so R8 runs on one split instead of five.
+#   R8 alone can still take 15-30 min cold.
 # - gradle/actions/setup-gradle@v4 does cache the Gradle user home by
 #   default, but the cache is only saved at the end of a job, so cancelling
 #   run #1 likely saved nothing and run #2 may be cold again.

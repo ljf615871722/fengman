@@ -125,10 +125,12 @@ android {
 
     splits {
         abi {
+            // Fork V4.0: only arm64-v8a is ever installed (iQOO 15 / SD 8 Elite is 64-bit only).
+            // Building a single ABI also drops 3 redundant APKs and the 66MB universal APK.
             isEnable = true
-            isUniversalApk = true
+            isUniversalApk = false
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            include("arm64-v8a")
         }
     }
 

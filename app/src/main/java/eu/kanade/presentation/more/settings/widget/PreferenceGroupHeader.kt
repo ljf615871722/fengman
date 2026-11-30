@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -17,14 +18,16 @@ fun PreferenceGroupHeader(title: String, highlighted: Boolean = false) {
         modifier = Modifier
             .fillMaxWidth()
             .highlightBackground(highlighted)
-            .padding(bottom = 4.dp, top = 18.dp),
+            // 枫漫 V4.1：分组标题上方留白加大，按 4/8 间距规范取值
+            .padding(bottom = 8.dp, top = 24.dp),
     ) {
         Text(
             text = title,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // 枫漫 V4.1：分组标题用品牌主色强调，与正文层级区分
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
-            // Fork V4: BiliPai section titles use titleSmall (14sp semibold).
-            style = MaterialTheme.typography.titleSmall,
+            // 枫漫 V4.1：titleSmall 14sp SemiBold，分组标题字重统一
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
         )
     }
 }
