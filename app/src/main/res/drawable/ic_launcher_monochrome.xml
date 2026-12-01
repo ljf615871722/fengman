@@ -1,7 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fork (personal use, V3): 枫漫 themed-icon (monochrome) layer — the white
-     open book extracted from the Boss-approved icon, on transparent. The
-     system tints it with the theme colour on Android 13+. -->
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@drawable/ic_launcher_monochrome_bitmap"
-    android:gravity="fill" />
+<!-- 方向 B「分镜窗格」主题图标：空心格 + 实心高亮格，系统染色。透明底。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M31,24 L45,24 A7,7 0 0 1 52,31 L52,45 A7,7 0 0 1 45,52 L31,52 A7,7 0 0 1 24,45 L24,31 A7,7 0 0 1 31,24 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M66,24 L75,24 A6,6 0 0 1 81,30 L81,38 A6,6 0 0 1 75,44 L66,44 A6,6 0 0 1 60,38 L60,30 A6,6 0 0 1 66,24 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M32,60 L41,60 A6,6 0 0 1 47,66 L47,75 A6,6 0 0 1 41,81 L32,81 A6,6 0 0 1 26,75 L26,66 A6,6 0 0 1 32,60 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M68,50 L78,50 A8,8 0 0 1 86,58 L86,78 A8,8 0 0 1 78,86 L68,86 A8,8 0 0 1 60,78 L60,58 A8,8 0 0 1 68,50 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

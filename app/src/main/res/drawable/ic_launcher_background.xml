@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fork (personal use, V3): 枫漫 launcher icon background — pure black,
-     matching the foreground tile, so any launcher mask shape shows black. -->
-<color xmlns:android="http://schemas.android.com/apk/res/android" android:color="#FF000000" />
+<!-- 方向 B「分镜窗格」背景：深紫渐变。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:type="linear"
+        android:angle="315"
+        android:startColor="#FF31274F"
+        android:endColor="#FF62468F" />
+</shape>
