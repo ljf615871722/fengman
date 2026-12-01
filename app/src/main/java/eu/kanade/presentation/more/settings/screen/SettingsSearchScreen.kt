@@ -148,7 +148,8 @@ class SettingsSearchScreen : Screen() {
                 contentPadding = contentPadding,
             ) { result ->
                 SearchableSettings.highlightKey = result.highlightKey
-                navigator.replace(result.route)
+                // 返回栈一致性：设置搜索结果改为 push，可返回搜索页
+                navigator.push(result.route)
             }
         }
     }

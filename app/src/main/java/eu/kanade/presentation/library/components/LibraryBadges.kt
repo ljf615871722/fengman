@@ -2,9 +2,11 @@ package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.presentation.util.relativeTimeSpanString
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Folder
 import tachiyomi.presentation.core.components.Badge
@@ -45,6 +47,18 @@ internal fun LanguageBadge(
             textColor = MaterialTheme.colorScheme.onTertiary,
         )
     }
+}
+
+@Composable
+internal fun LastUpdatedBadge(epochMillis: Long?) {
+    if (epochMillis == null || epochMillis <= 0L) return
+    // 新增：relativeTimeSpanString 输出"x 分钟前/昨天/日期"等相对时间
+    Text(
+        text = relativeTimeSpanString(epochMillis),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 1,
+    )
 }
 
 @PreviewLightDark

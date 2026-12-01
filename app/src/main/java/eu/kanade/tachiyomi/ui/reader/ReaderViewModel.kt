@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.annotation.IntRange
 import androidx.compose.runtime.Immutable
@@ -175,6 +176,15 @@ class ReaderViewModel(
         set(value) {
             savedState["chapter_id"] = value
             field = value
+        }
+
+    /**
+     * V4.4: Webtoon 滚动偏移，通过 SavedStateHandle 在进程重建后恢复。
+     */
+    var savedScrollOffset: Int
+        get() = savedState.get<Int>("scroll_offset") ?: 0
+        set(value) {
+            savedState["scroll_offset"] = value
         }
 
     /**
@@ -366,12 +376,56 @@ class ReaderViewModel(
 
                 chapterList = loadChapterList()
                 loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
+
+                // V4.4: 首次进入、 manga 阅读模式为 DEFAULT 时，按第一页宽高比自动识别页漫/条漫。
+                // 需放在 loadChapter 之后（此时第一页 stream 才可用）；只在本函数为 DEFAULT 时设置，
+                // 不覆盖用户显式选择的阅读模式；读取/落库失败均静默忽略，保持默认行为。
+                if (readerPreferences.autoDetectReadingMode.get() &&
+                    manga.readingMode == ReadingMode.DEFAULT.flagValue.toLong()
+                ) {
+                    autoDetectReadingModeFromFirstPage(manga.id)
+                }
             } catch (e: Throwable) {
                 if (e is CancellationException) {
                     throw e
                 }
                 mutableState.update { it.copy(initError = e) }
             }
+        }
+    }
+
+    /**
+     * V4.4: 读取第一页的宽高，判断是页漫（宽 > 高）还是条漫（高 > 宽 * 1.4），
+     * 并保存到 manga。失败时不影响阅读器打开。
+     */
+    private suspend fun autoDetectReadingModeFromFirstPage(mangaId: Long) {
+        val firstPage = state.value.viewerChapters?.currChapter?.pages?.firstOrNull() ?: return
+        // 在线章节的图片可能尚未下载，此时 stream 为空，静默跳过，不影响后续正常加载
+        val streamProvider = firstPage.stream ?: return
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            streamProvider().use { stream ->
+                BitmapFactory.decodeStream(stream, null, options)
+            }
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            return
+        }
+        val width = options.outWidth
+        val height = options.outHeight
+        if (width <= 0 || height <= 0) return
+
+        val detected = when {
+            // 宽 > 高：横幅页漫，使用垂直翻页逐页阅读
+            width > height -> ReadingMode.VERTICAL
+            // 高 > 宽 * 1.4：长条条漫，使用 Webtoon 连续滚动
+            height > width * 1.4f -> ReadingMode.WEBTOON
+            // 近似正方形，保持默认，不改动 manga
+            else -> return
+        }
+        setMangaViewerFlags.awaitSetReadingMode(mangaId, detected.flagValue.toLong())
+        getManga.await(mangaId)?.let { updated ->
+            mutableState.update { it.copy(manga = updated) }
         }
     }
 
@@ -416,6 +470,10 @@ class ReaderViewModel(
      */
     private fun loadNewChapter(chapter: ReaderChapter) {
         val loader = loader ?: return
+
+        // V4.4: 跨章切换时清掉上一章的滚动偏移，避免把它误用到新章节；
+        // 首次打开 / 进程重建走的是 init 里的 loadChapter，不经过这里，恢复值不受影响。
+        savedScrollOffset = 0
 
         viewModelScope.launch(Dispatchers.IO) {
             logcat { "Loading ${chapter.chapter.url}" }

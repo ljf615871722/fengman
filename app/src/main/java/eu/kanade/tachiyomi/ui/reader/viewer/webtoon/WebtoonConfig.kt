@@ -89,6 +89,23 @@ class WebtoonConfig(
                 { doubleTapZoomChangedListener?.invoke(it) },
             )
 
+        // V4.4: 横幅内容自动适配竖屏
+        readerPreferences.autoAdaptWidePagesToPortrait
+            .register(
+                { autoAdaptWidePagesToPortrait = it },
+                { imagePropertyChangedListener?.invoke() },
+            )
+
+        readerPreferences.widePageFitMode
+            .register(
+                { widePageFitMode = it },
+                { imagePropertyChangedListener?.invoke() },
+            )
+
+        // V4.4: 预取距离（配置变更无需重绘页面）
+        readerPreferences.prefetchDistance
+            .register({ prefetchDistance = it })
+
         readerPreferences.readerTheme.changes()
             .drop(1)
             .distinctUntilChanged()

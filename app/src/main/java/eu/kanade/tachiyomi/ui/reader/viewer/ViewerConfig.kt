@@ -42,6 +42,17 @@ abstract class ViewerConfig(readerPreferences: ReaderPreferences, private val sc
     var dualPageRotateToFitInvert = false
         protected set
 
+    // V4.4: 横幅内容自动适配竖屏相关配置
+    var autoAdaptWidePagesToPortrait = false
+        protected set
+
+    var widePageFitMode = 0
+        protected set
+
+    // V4.4: 距章节末尾多少页时预取下一章
+    var prefetchDistance = 5
+        protected set
+
     abstract var navigator: ViewerNavigation
         protected set
 

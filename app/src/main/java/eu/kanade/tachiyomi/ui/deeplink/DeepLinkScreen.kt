@@ -44,12 +44,14 @@ class DeepLinkScreen(
                     LoadingScreen(Modifier.padding(contentPadding))
                 }
                 is DeepLinkViewModel.State.NoResults -> {
-                    navigator.replace(GlobalSearchScreen(query))
+                    // 返回栈一致性：改为 push，保留 Deeplink 入口在栈中
+                    navigator.push(GlobalSearchScreen(query))
                 }
                 is DeepLinkViewModel.State.Result -> {
                     val resultState = state as DeepLinkViewModel.State.Result
                     if (resultState.chapterId == null) {
-                        navigator.replace(
+                        // 返回栈一致性：改为 push
+                        navigator.push(
                             MangaScreen(
                                 resultState.manga.id,
                                 true,

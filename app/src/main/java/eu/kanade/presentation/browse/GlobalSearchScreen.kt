@@ -1,10 +1,18 @@
 package eu.kanade.presentation.browse
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.GlobalSearchCardRow
 import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
@@ -16,7 +24,9 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchViewModel
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 fun GlobalSearchScreen(
@@ -30,6 +40,9 @@ fun GlobalSearchScreen(
     onClickSource: (Source) -> Unit,
     onClickItem: (Manga) -> Unit,
     onLongClickItem: (Manga) -> Unit,
+    // V4.3: 来源快捷筛选（横向 chips），默认值保证旧调用点二进制兼容
+    selectedSourceId: Long? = null,
+    onChangeSourceChip: (Source?) -> Unit = {},
 ) {
     Scaffold(
         topBar = { scrollBehavior ->
@@ -56,7 +69,43 @@ fun GlobalSearchScreen(
             onClickSource = onClickSource,
             onClickItem = onClickItem,
             onLongClickItem = onLongClickItem,
+            selectedSourceId = selectedSourceId,
+            onChangeSourceChip = onChangeSourceChip,
         )
+    }
+}
+
+/**
+ * V4.3: 来源快捷筛选条。搜索结果来源多时，点 chip 直接定位到某一来源，
+ * 免去在长列表里来回滚动找来源。颜色全部走 Material3 组件默认色，无硬编码。
+ */
+@Composable
+private fun SourceQuickChips(
+    sources: List<Source>,
+    selectedSourceId: Long?,
+    onSelect: (Source?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "all_sources") {
+            FilterChip(
+                selected = selectedSourceId == null,
+                onClick = { onSelect(null) },
+                label = { Text(stringResource(MR.strings.all)) },
+            )
+        }
+        items(items = sources, key = { it.id }) { source ->
+            FilterChip(
+                selected = selectedSourceId == source.id,
+                onClick = { onSelect(source) },
+                label = { Text(source.name) },
+            )
+        }
     }
 }
 
@@ -69,11 +118,24 @@ internal fun GlobalSearchContent(
     onClickItem: (Manga) -> Unit,
     onLongClickItem: (Manga) -> Unit,
     fromSourceId: Long? = null,
+    selectedSourceId: Long? = null,
+    onChangeSourceChip: (Source?) -> Unit = {},
 ) {
     LazyColumn(
         contentPadding = contentPadding,
     ) {
+        // V4.3: 顶部来源快捷筛选条（仅多来源时显示）
+        if (items.size > 1) {
+            item(key = "source_chips") {
+                SourceQuickChips(
+                    sources = items.keys.toList(),
+                    selectedSourceId = selectedSourceId,
+                    onSelect = onChangeSourceChip,
+                )
+            }
+        }
         items.forEach { (source, result) ->
+            if (selectedSourceId != null && source.id != selectedSourceId) return@forEach
             item(key = source.id) {
                 GlobalSearchResultItem(
                     title = fromSourceId?.let {

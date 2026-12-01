@@ -155,6 +155,8 @@ class UpdatesViewModel(
                 listOf(
                     prefs.filterIncludedCategories,
                     prefs.filterExcludedCategories,
+                    // 新增：选中来源时同样视为有筛选条件
+                    prefs.filterSourceIds,
                 )
                     .any { it.isNotEmpty() }
         }
@@ -173,6 +175,8 @@ class UpdatesViewModel(
                     hideExcludedScanlators = it.filterExcludedScanlators,
                     includedCategories = it.filterIncludedCategories,
                     excludedCategories = it.filterExcludedCategories,
+                    // 新增：把选中的来源 ID 传入 SQL 筛选
+                    sourceIds = it.filterSourceIds.toSet(),
                 ).distinctUntilChanged()
             },
         downloadCache.changes.pausedWhileUnsubscribed(),
@@ -466,6 +470,8 @@ class UpdatesViewModel(
             updatesPreferences.filterExcludedScanlators.changes(),
             updatesPreferences.filterIncludedCategories.changes(),
             updatesPreferences.filterExcludedCategories.changes(),
+            // 新增：来源筛选偏好流
+            updatesPreferences.filterSourceIds.changes(),
         ) {
             @Suppress("UNCHECKED_CAST")
             ItemPreferences(
@@ -476,6 +482,7 @@ class UpdatesViewModel(
                 filterExcludedScanlators = it[4] as Boolean,
                 filterIncludedCategories = it[5] as List<Long>,
                 filterExcludedCategories = it[6] as List<Long>,
+                filterSourceIds = it[7] as List<Long>,
             )
         }
     }
@@ -493,6 +500,8 @@ class UpdatesViewModel(
         val filterExcludedScanlators: Boolean,
         val filterIncludedCategories: List<Long>,
         val filterExcludedCategories: List<Long>,
+        // 新增：已选来源 ID 列表（空列表表示全部来源）
+        val filterSourceIds: List<Long>,
     )
 
     @Immutable

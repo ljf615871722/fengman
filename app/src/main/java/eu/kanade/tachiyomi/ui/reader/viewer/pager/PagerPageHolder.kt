@@ -187,6 +187,20 @@ class PagerPageHolder(
     }
 
     private fun process(page: ReaderPage, imageSource: BufferedSource): BufferedSource {
+        // V4.4: 横幅宽图自动适配竖屏；isWideImage 用 peek 不消费流，后续旋转/拆半只消费一次
+        if (viewer.config.autoAdaptWidePagesToPortrait && ImageUtil.isWideImage(imageSource)) {
+            if (viewer.config.widePageFitMode == 0) {
+                // 整页旋转 90° 填满竖屏，命中后直接返回，不再进入双页处理，避免二次加工
+                return ImageUtil.rotateImage(imageSource, 90f)
+            }
+            // 拆成左右两半依次阅读：非 InsertPage 时先插入另一半页面，
+            // splitInHalf 会按阅读方向与 InsertPage 状态自动取左/右半页
+            if (page !is InsertPage) {
+                onPageSplit(page)
+            }
+            return splitInHalf(imageSource)
+        }
+
         if (viewer.config.dualPageRotateToFit) {
             return rotateDualPage(imageSource)
         }

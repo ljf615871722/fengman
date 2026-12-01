@@ -142,6 +142,27 @@ class ReaderPreferences(
         false,
     )
 
+    // V4.4: 横幅（宽图）内容自动适配竖屏
+    val autoAdaptWidePagesToPortrait: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_auto_adapt_wide_pages_portrait",
+        true,
+    )
+
+    // 0 = 整页旋转 90° 填满竖屏；1 = 拆成左右两半依次阅读
+    val widePageFitMode: Preference<Int> = preferenceStore.getInt("pref_wide_page_fit_mode", 0)
+
+    // V4.4: 距章节末尾多少页时预取下一章
+    val prefetchDistance: Preference<Int> = preferenceStore.getInt("pref_prefetch_distance", 5)
+
+    // V4.4: 打开章节时按第一页宽高比自动识别条漫/页漫
+    val autoDetectReadingMode: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_auto_detect_reading_mode",
+        false,
+    )
+
+    // V4.4: 保存并恢复 Webtoon 阅读的滚动偏移
+    val saveScrollOffset: Preference<Boolean> = preferenceStore.getBoolean("pref_save_scroll_offset", true)
+
     // endregion
 
     // region Color filter

@@ -44,6 +44,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
@@ -466,11 +467,47 @@ class MangaViewModel(
         val manga = successState?.manga ?: return
         viewModelScope.launch {
             val categories = getCategories()
-            val selection = getMangaCategoryIds(manga)
+            // V4.3: 未分类的新书优先用上次勾选的分类做预选
+            val selection = if (manga.favorite) {
+                getMangaCategoryIds(manga)
+            } else {
+                libraryPreferences.lastAddedCategoryIds.get()
+                    .mapNotNull { it.toLongOrNull() }
+                    .filter { id -> categories.any { it.id == id } }
+            }
             dialog.value = Dialog.ChangeCategory(
                 manga = manga,
                 initialSelection = categories.mapAsCheckboxState { it.id in selection },
             )
+        }
+    }
+
+    // V4.3: 长按"在书架"按钮时跳到该书所在分类；多分类时先弹出勾选框让用户选
+    fun jumpToMangaCategory() {
+        val manga = successState?.manga ?: return
+        if (!manga.favorite) return
+        viewModelScope.launch {
+            val selection = getMangaCategoryIds(manga)
+            when (selection.size) {
+                0 -> HomeScreen.openCategory(0)
+                1 -> HomeScreen.openCategory(selection.first())
+                else -> {
+                    val categories = getCategories()
+                    dialog.value = Dialog.ChangeCategory(
+                        manga = manga,
+                        initialSelection = categories.mapAsCheckboxState { it.id in selection },
+                        jumpOnly = true,
+                    )
+                    Unit
+                }
+            }
+        }
+    }
+
+    // V4.3: 记录"加入分类"时勾选的分类，供下一本新书自动预选
+    fun rememberLastAddedCategories(ids: List<Long>) {
+        viewModelScope.launch {
+            libraryPreferences.lastAddedCategoryIds.set(ids.map { it.toString() }.toSet())
         }
     }
 
@@ -1049,6 +1086,8 @@ class MangaViewModel(
         data class ChangeCategory(
             val manga: Manga,
             val initialSelection: List<CheckboxState<Category>>,
+            // V4.3: 长按"在书架"的跳转选择模式，确认后只跳分类不改分类
+            val jumpOnly: Boolean = false,
         ) : Dialog
         data class DeleteChapters(val chapters: List<Chapter>) : Dialog
         data class DuplicateManga(val manga: Manga, val duplicates: List<MangaWithChapterCount>) : Dialog

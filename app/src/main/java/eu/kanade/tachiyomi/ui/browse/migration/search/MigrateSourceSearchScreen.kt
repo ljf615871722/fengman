@@ -146,7 +146,8 @@ data class MigrateSourceSearchScreen(
                     onDismissRequest = onDismissRequest,
                     onComplete = {
                         scope.launch {
-                            navigator.popUntilRoot()
+                            // 返回栈一致性：只回退一层，不再清空整个返回栈
+                            navigator.pop()
                             HomeScreen.openTab(HomeScreen.Tab.Browse())
                             navigator.push(MangaScreen(dialog.target.id))
                         }

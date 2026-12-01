@@ -281,6 +281,11 @@ private fun ColumnScope.DisplayPage(
         label = stringResource(MR.strings.action_display_language_badge),
         pref = viewModel.libraryPreferences.languageBadge,
     )
+    // 新增：更新时间角标开关
+    CheckboxItem(
+        label = stringResource(MR.strings.action_display_last_updated_badge),
+        pref = viewModel.libraryPreferences.showLastUpdatedBadge,
+    )
     CheckboxItem(
         label = stringResource(MR.strings.action_display_show_continue_reading_button),
         pref = viewModel.libraryPreferences.showContinueReadingButton,

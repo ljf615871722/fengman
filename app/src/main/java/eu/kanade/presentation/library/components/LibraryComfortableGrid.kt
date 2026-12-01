@@ -52,6 +52,8 @@ internal fun LibraryComfortableGrid(
                         isLocal = libraryItem.badges.isLocal,
                         sourceLanguage = libraryItem.badges.sourceLanguage,
                     )
+                    // 新增：更新时间角标
+                    LastUpdatedBadge(epochMillis = libraryItem.badges.lastUpdated)
                 },
                 onLongClick = { onLongClick(libraryItem.libraryManga) },
                 onClick = { onClick(libraryItem.libraryManga) },

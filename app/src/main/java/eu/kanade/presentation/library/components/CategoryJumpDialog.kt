@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,18 +23,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.category.visualName
-import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.domain.category.model.Category
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.stringResource
+import java.text.Collator
+import java.util.Locale
 
 /**
  * Fork (personal use, V2): quick jump for categories.
  *
  * Boss has 2055 manga in dozens of by-author categories, and the top tab row
  * only scrolls sideways, so finding one group meant swiping a long way.
- * This dialog lists every category sorted by name, with a search field and
- * the manga count per category; tapping a row jumps straight to that tab.
+ * This dialog lists every category in the same order as the library tabs
+ * (the database `order` chosen in the edit-categories screen), with a search
+ * field and the manga count per category; tapping a row jumps straight to that tab.
  * The existing tab row is untouched.
  */
 @Composable
@@ -44,13 +52,23 @@ fun CategoryJumpDialog(
 ) {
     var query by remember { mutableStateOf("") }
 
-    // Sorted by display name (system category shows as its display name,
-    // e.g. "默认"). Recomputed on each composition — the list is small
-    // (tens of categories), so this is cheap.
+    // V4.3: 保持书架 tab 的顺序（传入的 categories 已是数据库 order），
+    // 不再按显示名重排，否则弹窗顺序会和书架分类 tab 不一致。
     val entries = categories
         .mapIndexed { index, category -> index to category.visualName }
-        .sortedWith { a, b -> a.second.compareToWithCollator(b.second) }
         .filter { (_, name) -> query.isBlank() || name.contains(query, ignoreCase = true) }
+
+    // 新增：右侧字母索引条。遵循书架原序，索引仅做快速滚动定位，不重排列表。
+    // 首字母取显示名首字符（中文按 Unicode 字符，不引入拼音库）；索引项排序用中文 Collator 比较。
+    val listState = rememberLazyListState()
+    val indexLetters = remember(entries) {
+        val collator = Collator.getInstance(Locale.CHINESE)
+        entries
+            .map { (_, name) -> name.firstOrNull()?.uppercaseChar() ?: '#' }
+            .distinct()
+            .sortedWith { a, b -> collator.compare(a.toString(), b.toString()) }
+    }
+    val indexDescription = stringResource(MR.strings.jump_to_category_index)
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -72,31 +90,60 @@ fun CategoryJumpDialog(
                         modifier = Modifier.padding(top = 16.dp),
                     )
                 } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 420.dp)
-                            .padding(top = 8.dp),
-                    ) {
-                        items(entries, key = { (index, _) -> categories[index].id }) { (index, name) ->
-                            val category = categories[index]
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onCategorySelected(index) }
-                                    .padding(vertical = 12.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = name,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                getItemCountForCategory(category)?.let { count ->
+                    Row(modifier = Modifier.padding(top = 8.dp)) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(max = 420.dp),
+                        ) {
+                            items(entries, key = { (index, _) -> categories[index].id }) { (index, name) ->
+                                val category = categories[index]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onCategorySelected(index) }
+                                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Text(
-                                        text = "$count 本",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = name,
+                                        modifier = Modifier.weight(1f),
                                     )
+                                    getItemCountForCategory(category)?.let { count ->
+                                        Text(
+                                            text = "$count 本",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                        // 新增：24dp 宽字母索引条，点击只滚动到过滤后列表的对应项，不改变列表顺序
+                        Column(
+                            modifier = Modifier
+                                .width(24.dp)
+                                .heightIn(max = 420.dp)
+                                .semantics { contentDescription = indexDescription },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            indexLetters.forEach { letter ->
+                                Text(
+                                    text = letter.toString(),
+                                    modifier = Modifier
+                                        .clickable {
+                                            val target = entries.indexOfFirst { (_, name) ->
+                                                (name.firstOrNull()?.uppercaseChar() ?: '#') == letter
+                                            }
+                                            if (target >= 0) {
+                                                // 索引项与过滤后列表同步：搜索时只显示匹配项首字母
+                                                listState.scrollToItem(target)
+                                            }
+                                        }
+                                        .padding(vertical = 2.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
                             }
                         }
                     }

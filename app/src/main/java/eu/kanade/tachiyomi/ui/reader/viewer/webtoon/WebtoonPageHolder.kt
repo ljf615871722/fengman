@@ -215,6 +215,17 @@ class WebtoonPageHolder(
     }
 
     private fun process(imageSource: BufferedSource): BufferedSource {
+        // V4.4: 横幅宽图自动适配竖屏；isWideImage 用 peek 不消费流
+        if (viewer.config.autoAdaptWidePagesToPortrait && ImageUtil.isWideImage(imageSource)) {
+            if (viewer.config.widePageFitMode == 0) {
+                // 整页旋转 90° 填满竖屏，直接返回避免二次加工
+                return ImageUtil.rotateImage(imageSource, 90f)
+            }
+            // 拆半：Webtoon 无 InsertPage 机制，沿用原 splitAndMerge 保留两半内容
+            val side = if (viewer.config.dualPageInvert) ImageUtil.Side.LEFT else ImageUtil.Side.RIGHT
+            return ImageUtil.splitAndMerge(imageSource, side)
+        }
+
         if (viewer.config.dualPageRotateToFit) {
             return rotateDualPage(imageSource)
         }

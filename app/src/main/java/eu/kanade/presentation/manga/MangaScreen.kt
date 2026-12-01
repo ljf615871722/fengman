@@ -1,6 +1,7 @@
 package eu.kanade.presentation.manga
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -36,6 +38,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -126,6 +132,10 @@ fun MangaScreen(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+
+    // V4.3: 标签在书架搜索 / 长按添加书架跳分类
+    onLibraryTagSearch: (String) -> Unit = {},
+    onJumpToCategory: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val onCopyTagToClipboard: (tag: String) -> Unit = {
@@ -151,6 +161,8 @@ fun MangaScreen(
             onTrackingClicked = onTrackingClicked,
             onTagSearch = onTagSearch,
             onCopyTagToClipboard = onCopyTagToClipboard,
+            onLibraryTagSearch = onLibraryTagSearch,
+            onJumpToCategory = onJumpToCategory,
             onFilterClicked = onFilterButtonClicked,
             onRefresh = onRefresh,
             onContinueReading = onContinueReading,
@@ -188,6 +200,8 @@ fun MangaScreen(
             onTrackingClicked = onTrackingClicked,
             onTagSearch = onTagSearch,
             onCopyTagToClipboard = onCopyTagToClipboard,
+            onLibraryTagSearch = onLibraryTagSearch,
+            onJumpToCategory = onJumpToCategory,
             onFilterButtonClicked = onFilterButtonClicked,
             onRefresh = onRefresh,
             onContinueReading = onContinueReading,
@@ -230,6 +244,9 @@ private fun MangaScreenSmallImpl(
     // For tags menu
     onTagSearch: (String) -> Unit,
     onCopyTagToClipboard: (tag: String) -> Unit,
+    // V4.3: 标签在书架搜索 / 长按添加书架跳分类
+    onLibraryTagSearch: (String) -> Unit = {},
+    onJumpToCategory: (() -> Unit)? = null,
 
     onFilterClicked: () -> Unit,
     onRefresh: () -> Unit,
@@ -262,6 +279,16 @@ private fun MangaScreenSmallImpl(
     onInvertSelection: () -> Unit,
 ) {
     val chapterListState = rememberLazyListState()
+
+    // 新增：小屏 hero 折叠动画。章节列表滚动后把 MangaInfoBox 高度收起，复用已有的 titleAlpha/backgroundAlpha 联动。
+    val heroHeight by animateDpAsState(
+        targetValue = if (chapterListState.firstVisibleItemIndex > 0) 0.dp else 200.dp,
+        label = "Hero Height",
+    )
+    val heroAlpha by animateFloatAsState(
+        targetValue = if (chapterListState.firstVisibleItemIndex > 0) 0f else 1f,
+        label = "Hero Alpha",
+    )
 
     val (chapters, listItem, isAnySelected) = remember(state) {
         Triple(
@@ -323,12 +350,20 @@ private fun MangaScreenSmallImpl(
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
-            val isFABVisible = state.hasUnreadChapters && !isAnySelected
+            // 新增：全部读完时也显示 FAB，否则"重新阅读"文案分支永远不可见
+            val isFABVisible = (state.hasUnreadChapters || state.hasReadChapters) && !isAnySelected
             SmallExtendedFloatingActionButton(
                 text = {
                     Text(
                         text = stringResource(
-                            if (state.hasReadChapters) MR.strings.action_resume else MR.strings.action_start,
+                            // 新增：全部读完时从"继续阅读"改为"重新开始阅读"；未读时仍为"开始阅读"
+                            if (!state.hasUnreadChapters && state.hasReadChapters) {
+                                MR.strings.action_restart_reading
+                            } else if (state.hasReadChapters) {
+                                MR.strings.action_resume
+                            } else {
+                                MR.strings.action_start
+                            },
                         ),
                     )
                 },
@@ -369,15 +404,25 @@ private fun MangaScreenSmallImpl(
                         key = MangaScreenItem.INFO_BOX,
                         contentType = MangaScreenItem.INFO_BOX,
                     ) {
-                        MangaInfoBox(
-                            isTabletUi = false,
-                            appBarPadding = topPadding,
-                            manga = state.manga,
-                            source = remember { state.source },
-                            isStubSource = remember { state.source is StubSource },
-                            onCoverClick = onCoverClicked,
-                            doSearch = onSearch,
-                        )
+                        // 新增：外层 Box 控制高度与透明度，章节列表滚动后自然折叠（大屏路径不动）
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(heroHeight)
+                                .clip(RectangleShape),
+                        ) {
+                            Box(modifier = Modifier.alpha(heroAlpha)) {
+                                MangaInfoBox(
+                                    isTabletUi = false,
+                                    appBarPadding = topPadding,
+                                    manga = state.manga,
+                                    source = remember { state.source },
+                                    isStubSource = remember { state.source is StubSource },
+                                    onCoverClick = onCoverClicked,
+                                    doSearch = onSearch,
+                                )
+                            }
+                        }
                     }
 
                     item(
@@ -395,6 +440,7 @@ private fun MangaScreenSmallImpl(
                             onTrackingClicked = onTrackingClicked,
                             onEditIntervalClicked = onEditIntervalClicked,
                             onEditCategory = onEditCategoryClicked,
+                            onJumpToCategory = onJumpToCategory,
                         )
                     }
 
@@ -409,6 +455,7 @@ private fun MangaScreenSmallImpl(
                             notes = state.manga.notes,
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
+                            onLibraryTagSearch = onLibraryTagSearch,
                             onEditNotes = onEditNotesClicked,
                         )
                     }
@@ -462,6 +509,9 @@ fun MangaScreenLargeImpl(
     // For tags menu
     onTagSearch: (String) -> Unit,
     onCopyTagToClipboard: (tag: String) -> Unit,
+    // V4.3: 标签在书架搜索 / 长按添加书架跳分类
+    onLibraryTagSearch: (String) -> Unit = {},
+    onJumpToCategory: (() -> Unit)? = null,
 
     onFilterButtonClicked: () -> Unit,
     onRefresh: () -> Unit,
@@ -613,6 +663,7 @@ fun MangaScreenLargeImpl(
                             onTrackingClicked = onTrackingClicked,
                             onEditIntervalClicked = onEditIntervalClicked,
                             onEditCategory = onEditCategoryClicked,
+                            onJumpToCategory = onJumpToCategory,
                         )
                         ExpandableMangaDescription(
                             defaultExpandState = true,
@@ -621,6 +672,7 @@ fun MangaScreenLargeImpl(
                             notes = state.manga.notes,
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
+                            onLibraryTagSearch = onLibraryTagSearch,
                             onEditNotes = onEditNotesClicked,
                         )
                     }

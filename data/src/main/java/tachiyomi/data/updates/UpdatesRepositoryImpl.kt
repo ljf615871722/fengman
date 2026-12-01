@@ -39,6 +39,8 @@ class UpdatesRepositoryImpl(
         hideExcludedScanlators: Boolean,
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
+        // 新增：按来源筛选（override 函数不指定默认值，默认值在接口声明处）
+        sourceIds: Set<Long>,
     ): Flow<List<UpdatesWithRelations>> {
         return database.updatesViewQueries
             .getRecentUpdatesWithFilters(
@@ -52,6 +54,9 @@ class UpdatesRepositoryImpl(
                 excludedEmpty = excludedCategories.isEmpty(),
                 includedCategories = includedCategories,
                 excludedCategories = excludedCategories,
+                // 新增：空集合时由 SQL 的 sourceIdsEmpty 短路，不做来源过滤
+                sourceIdsEmpty = sourceIds.isEmpty(),
+                sourceIds = sourceIds.toList(),
                 mapper = ::mapUpdatesWithRelations,
             )
             .subscribeToList()

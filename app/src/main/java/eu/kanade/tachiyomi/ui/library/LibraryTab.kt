@@ -279,6 +279,7 @@ data object LibraryTab : Tab {
 
         LaunchedEffect(Unit) {
             launch { queryEvent.receiveAsFlow().collect(viewModel::search) }
+            launch { categoryEvent.receiveAsFlow().collectLatest { viewModel.openCategory(it) } }
             launch { requestSettingsSheetEvent.receiveAsFlow().collectLatest { viewModel.showSettingsDialog() } }
         }
     }
@@ -286,6 +287,10 @@ data object LibraryTab : Tab {
     // For invoking search from other screen
     private val queryEvent = Channel<String>()
     suspend fun search(query: String) = queryEvent.send(query)
+
+    // V4.3: 从漫画详情长按"在书架"按钮跳到某分类
+    private val categoryEvent = Channel<Long>()
+    suspend fun openCategory(categoryId: Long) = categoryEvent.send(categoryId)
 
     // For opening settings sheet in LibraryController
     private val requestSettingsSheetEvent = Channel<Unit>()

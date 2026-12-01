@@ -7,6 +7,7 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.LinkAnnotation
@@ -185,6 +187,8 @@ fun MangaActionRow(
     onEditIntervalClicked: (() -> Unit)?,
     onEditCategory: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    // V4.3: 长按"添加/在书架"按钮，若已在书架则跳到该书所在分类
+    onJumpToCategory: (() -> Unit)? = null,
 ) {
     val defaultActionButtonColor = MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
 
@@ -208,7 +212,8 @@ fun MangaActionRow(
             icon = if (favorite) MaterialSymbols.RoundedFilled.Favorite else MaterialSymbols.Rounded.Favorite,
             color = if (favorite) MaterialTheme.colorScheme.primary else defaultActionButtonColor,
             onClick = onAddToLibraryClicked,
-            onLongClick = onEditCategory,
+            // V4.3: 已在书架时长按跳分类；不在书架时保持原有的长按编辑分类
+            onLongClick = onJumpToCategory.takeIf { favorite } ?: onEditCategory,
         )
         MangaActionButton(
             title = when (nextUpdateDays) {
@@ -256,6 +261,8 @@ fun ExpandableMangaDescription(
     onCopyTagToClipboard: (tag: String) -> Unit,
     onEditNotes: () -> Unit,
     modifier: Modifier = Modifier,
+    // V4.3: 点击标签后在书架搜索该标签
+    onLibraryTagSearch: (String) -> Unit = {},
 ) {
     Column(modifier = modifier) {
         val (expanded, onExpanded) = rememberSaveable {
@@ -289,6 +296,14 @@ fun ExpandableMangaDescription(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
                 ) {
+                    // V4.3: 第一项改为"在书架搜索"，源搜索移为第二项
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(MR.strings.action_search_in_library)) },
+                        onClick = {
+                            onLibraryTagSearch(tagSelected)
+                            showMenu = false
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(text = stringResource(MR.strings.action_search)) },
                         onClick = {
@@ -317,6 +332,7 @@ fun ExpandableMangaDescription(
                                     tagSelected = it
                                     showMenu = true
                                 },
+                                onLongClick = { onCopyTagToClipboard(it) },
                             )
                         }
                     }
@@ -333,6 +349,7 @@ fun ExpandableMangaDescription(
                                     tagSelected = it
                                     showMenu = true
                                 },
+                                onLongClick = { onCopyTagToClipboard(it) },
                             )
                         }
                     }
@@ -708,10 +725,19 @@ private fun TagsChip(
     text: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         SuggestionChip(
-            modifier = modifier,
+            modifier = modifier.then(
+                if (onLongClick != null) {
+                    Modifier.pointerInput(Unit) {
+                        detectTapGestures(onLongPress = { onLongClick() })
+                    }
+                } else {
+                    Modifier
+                },
+            ),
             onClick = onClick,
             label = { Text(text = text, style = MaterialTheme.typography.bodySmall) },
         )

@@ -61,6 +61,7 @@ import mihon.feature.migration.dialog.MigrateMangaDialog
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
 
 class MangaScreen(
@@ -146,6 +147,16 @@ class MangaScreen(
                 }
             },
             onTagSearch = { scope.launch { performGenreSearch(navigator, it, viewModel.source!!) } },
+            // V4.3: 标签菜单"在书架中搜索"——切到书架 tab 并按标签过滤
+            onLibraryTagSearch = { tag -> scope.launch { HomeScreen.search(tag) } },
+            // V4.3: 长按"在书架"按钮——已在书架时跳到所在分类
+            onJumpToCategory = {
+                if (!successState.manga.favorite) {
+                    context.toast(MR.strings.action_add_to_library_first)
+                } else {
+                    scope.launch { viewModel.jumpToMangaCategory() }
+                }
+            },
             onFilterButtonClicked = viewModel::showSettingsDialog,
             onRefresh = viewModel::fetchAllFromSource,
             onContinueReading = { continueReading(context, viewModel.getNextUnreadChapter()) },
@@ -190,8 +201,16 @@ class MangaScreen(
                     initialSelection = dialog.initialSelection,
                     onDismissRequest = onDismissRequest,
                     onEditCategories = { navigator.push(CategoryScreen()) },
+                    // V4.3: 跳转模式下确认后只切到目标分类，不修改书的分类归属
                     onConfirm = { include, _ ->
-                        viewModel.moveMangaToCategoriesAndAddToLibrary(dialog.manga, include)
+                        if (dialog.jumpOnly) {
+                            val target = include.firstOrNull()
+                            scope.launch { HomeScreen.openCategory(target ?: 0) }
+                        } else {
+                            // V4.3: 记住本次勾选，下一本新书加入时自动预选
+                            viewModel.rememberLastAddedCategories(include)
+                            viewModel.moveMangaToCategoriesAndAddToLibrary(dialog.manga, include)
+                        }
                     },
                 )
             }
@@ -364,6 +383,11 @@ class MangaScreen(
             is BrowseSourceScreen -> {
                 navigator.pop()
                 previousController.search(query)
+            }
+            // V4.3: 从搜索结果进详情时，保留搜索页并一步步返回
+            is GlobalSearchScreen -> {
+                navigator.pop()
+                navigator.push(GlobalSearchScreen(query))
             }
         }
     }

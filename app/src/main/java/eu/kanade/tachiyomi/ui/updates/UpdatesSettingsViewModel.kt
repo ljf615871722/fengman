@@ -10,6 +10,7 @@ import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.updates.service.UpdatesPreferences
 
 @Inject
@@ -18,10 +19,18 @@ import tachiyomi.domain.updates.service.UpdatesPreferences
 class UpdatesSettingsViewModel(
     val updatesPreferences: UpdatesPreferences,
     val getCategories: GetCategories,
+    // 新增：来源筛选列表数据源（注入点在现有 Metro 图中自动解析）
+    val sourceManager: SourceManager,
 ) : ViewModel() {
 
     val includedCategories = updatesPreferences.filterIncludedCategories
     val excludedCategories = updatesPreferences.filterExcludedCategories
+    // 新增：来源筛选偏好（空集合表示不过滤）
+    val filterSourceIds = updatesPreferences.filterSourceIds
+
+    fun toggleSource(sourceId: Long) {
+        filterSourceIds.getAndSet { ids -> if (sourceId in ids) ids - sourceId else ids + sourceId }
+    }
 
     fun cycleCategory(category: Category) {
         when (category.id) {

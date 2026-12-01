@@ -30,6 +30,8 @@ class GlobalSearchScreen(
                 create(initialQuery = searchQuery, initialExtensionFilter = extensionFilter)
             }
         val state by viewModel.state.collectAsState()
+        // V4.3: 来源快捷筛选的选中态（局部 UI 状态，不进 ViewModel）
+        var selectedSourceId by remember { mutableStateOf<Long?>(null) }
         var showSingleLoadingScreen by remember {
             mutableStateOf(searchQuery.isNotEmpty() && !extensionFilter.isNullOrEmpty() && state.total == 1)
         }
@@ -43,7 +45,9 @@ class GlobalSearchScreen(
                     is SearchItemResult.Success -> {
                         val manga = result.result.singleOrNull()
                         if (manga != null) {
-                            navigator.replace(MangaScreen(manga.id, true))
+                            // V4.3: 用 push 保留搜索页，返回时一步步回到结果（原 replace 会顶掉搜索页）
+                            showSingleLoadingScreen = false
+                            navigator.push(MangaScreen(manga.id, true))
                         } else {
                             // Backoff to result screen
                             showSingleLoadingScreen = false
@@ -66,6 +70,8 @@ class GlobalSearchScreen(
                 },
                 onClickItem = { navigator.push(MangaScreen(it.id, true)) },
                 onLongClickItem = { navigator.push(MangaScreen(it.id, true)) },
+                selectedSourceId = selectedSourceId,
+                onChangeSourceChip = { selectedSourceId = it?.id },
             )
         }
     }

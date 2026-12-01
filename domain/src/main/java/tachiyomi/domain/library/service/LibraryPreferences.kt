@@ -117,6 +117,9 @@ class LibraryPreferences(
 
     val languageBadge: Preference<Boolean> = preferenceStore.getBoolean("display_language_badge", false)
 
+    // 新增：显示更新时间角标（默认开启）
+    val showLastUpdatedBadge: Preference<Boolean> = preferenceStore.getBoolean("library_show_last_updated_badge", true)
+
     val newShowUpdatesCount: Preference<Boolean> = preferenceStore.getBoolean("library_show_updates_count", true)
     val newUpdatesCount: Preference<Int> = preferenceStore.getInt(
         Preference.appStateKey("library_unseen_updates_count"),
@@ -130,6 +133,12 @@ class LibraryPreferences(
     val defaultCategory: Preference<Int> = preferenceStore.getInt(DEFAULT_CATEGORY_PREF_KEY, -1)
 
     val lastUsedCategory: Preference<Int> = preferenceStore.getInt(Preference.appStateKey("last_used_category"), 0)
+
+    // V4.3: 记住上次"加入分类"时勾选的分类（跨重启保留），用字符串 id 集合避免 Long/Set 无现成 API
+    val lastAddedCategoryIds: Preference<Set<String>> = preferenceStore.getStringSet(
+        Preference.appStateKey("last_added_category_ids"),
+        emptySet(),
+    )
 
     val categoryTabs: Preference<Boolean> = preferenceStore.getBoolean("display_category_tabs", true)
 

@@ -23,6 +23,8 @@ class GetUpdates(
         hideExcludedScanlators: Boolean,
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
+        // 新增：来源筛选参数放末尾并给默认值，保持公开签名兼容
+        sourceIds: Set<Long> = emptySet(),
     ): Flow<List<UpdatesWithRelations>> {
         return repository.subscribeAll(
             instant,
@@ -33,6 +35,7 @@ class GetUpdates(
             hideExcludedScanlators = hideExcludedScanlators,
             includedCategories = includedCategories,
             excludedCategories = excludedCategories,
+            sourceIds = sourceIds,
         )
     }
 

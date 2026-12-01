@@ -207,7 +207,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         activity.onPageSelected(page)
 
         // Preload next chapter once we're within the last 5 pages of the current chapter
-        val inPreloadRange = pages.size - page.number < 5
+        val inPreloadRange = pages.size - page.number < config.prefetchDistance
         if (inPreloadRange && allowPreload && page.chapter == adapter.currentChapter) {
             logcat { "Request preload next chapter because we're at page ${page.number} of ${pages.size}" }
             val nextItem = adapter.items.getOrNull(adapter.items.size - 1)
@@ -242,7 +242,16 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         if (recycler.isGone) {
             logcat { "Recycler first layout" }
             val pages = chapters.currChapter.pages ?: return
-            moveToPage(pages[min(chapters.currChapter.requestedPage, pages.lastIndex)])
+            val targetPage = pages[min(chapters.currChapter.requestedPage, pages.lastIndex)]
+            moveToPage(targetPage)
+            // V4.4: 恢复上次滚动偏移，让进度定位更精确
+            val offset = activity.viewModel.savedScrollOffset
+            if (readerPreferences.saveScrollOffset.get() && offset != 0) {
+                val position = adapter.items.indexOf(targetPage)
+                if (position != -1) {
+                    layoutManager.scrollToPositionWithOffset(position, offset)
+                }
+            }
             recycler.isVisible = true
         }
     }
@@ -271,6 +280,13 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
             when (item) {
                 is ReaderPage -> onPageSelected(item, allowPreload)
                 is ChapterTransition -> onTransitionSelected(item)
+            }
+        }
+        // V4.4: 记录当前可见项顶部的滚动偏移，供下次恢复进度时使用
+        if (readerPreferences.saveScrollOffset.get()) {
+            val top = layoutManager.findViewByPosition(position)?.top
+            if (top != null) {
+                activity.viewModel.savedScrollOffset = top
             }
         }
     }

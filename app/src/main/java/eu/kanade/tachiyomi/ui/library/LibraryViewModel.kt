@@ -15,6 +15,7 @@ import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.fastFilterNot
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.presentation.util.relativeTimeSpanString
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
@@ -487,6 +488,8 @@ class LibraryViewModel(
             libraryPreferences.unreadBadge.changes(),
             libraryPreferences.localBadge.changes(),
             libraryPreferences.languageBadge.changes(),
+            // 新增：更新时间角标偏好流
+            libraryPreferences.showLastUpdatedBadge.changes(),
             libraryPreferences.autoUpdateMangaRestrictions.changes(),
 
             preferences.downloadedOnly.changes(),
@@ -502,14 +505,15 @@ class LibraryViewModel(
                 unreadBadge = it[1] as Boolean,
                 localBadge = it[2] as Boolean,
                 languageBadge = it[3] as Boolean,
-                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[4] as Set<*>),
-                globalFilterDownloaded = it[5] as Boolean,
-                filterDownloaded = it[6] as TriState,
-                filterUnread = it[7] as TriState,
-                filterStarted = it[8] as TriState,
-                filterBookmarked = it[9] as TriState,
-                filterCompleted = it[10] as TriState,
-                filterIntervalCustom = it[11] as TriState,
+                showLastUpdatedBadge = it[4] as Boolean,
+                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[5] as Set<*>),
+                globalFilterDownloaded = it[6] as Boolean,
+                filterDownloaded = it[7] as TriState,
+                filterUnread = it[8] as TriState,
+                filterStarted = it[9] as TriState,
+                filterBookmarked = it[10] as TriState,
+                filterCompleted = it[11] as TriState,
+                filterIntervalCustom = it[12] as TriState,
             )
         }
     }
@@ -565,6 +569,12 @@ class LibraryViewModel(
                             source.lang
                         } else {
                             ""
+                        },
+                        // 新增：更新时间取最近一次章节抓取时间，回退到最新上传时间；"x 小时前/昨天/日期"文本在渲染层用 relativeTimeSpanString 格式化
+                        lastUpdated = if (preferences.showLastUpdatedBadge) {
+                            (manga.chapterFetchedAt ?: manga.latestUpload)?.toEpochMilliseconds()
+                        } else {
+                            null
                         },
                     ),
                 )
@@ -873,6 +883,12 @@ class LibraryViewModel(
         libraryPreferences.lastUsedCategory.set(index.coerceIn(0, lastIndex))
     }
 
+    // V4.3: 从漫画详情跳到指定分类（找不到时回退到第 0 页）
+    fun openCategory(categoryId: Long) {
+        val index = state.value.displayedCategories.indexOfFirst { it.id == categoryId }
+        updateActiveCategoryIndex(if (index >= 0) index else 0)
+    }
+
     fun openChangeCategoryDialog() {
         viewModelScope.launch {
             // Create a copy of selected manga
@@ -921,6 +937,7 @@ class LibraryViewModel(
         val unreadBadge: Boolean,
         val localBadge: Boolean,
         val languageBadge: Boolean,
+        val showLastUpdatedBadge: Boolean,
         val skipOutsideReleasePeriod: Boolean,
 
         val globalFilterDownloaded: Boolean,

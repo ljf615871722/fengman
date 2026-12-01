@@ -62,7 +62,8 @@ class MigrateSearchScreen(private val mangaId: Long) : Screen() {
                             navigator.popUntil { navigator.items.contains(lastItem) }
                             navigator.push(MangaScreen(dialog.target.id))
                         } else {
-                            navigator.replace(MangaScreen(dialog.target.id))
+                            // 返回栈一致性：非详情页上下文改为 push，保留迁移搜索页
+                            navigator.push(MangaScreen(dialog.target.id))
                         }
                     },
                 )

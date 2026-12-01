@@ -49,4 +49,10 @@ class UpdatesPreferences(
         "pref_filter_updates_excluded_categories",
         emptyList(),
     )
+
+    // 新增：按来源筛选的已选来源 ID 集合（空集合表示全部来源）
+    val filterSourceIds: Preference<List<Long>> = preferenceStore.getLongArray(
+        "pref_filter_updates_source_ids",
+        emptyList(),
+    )
 }

@@ -28,6 +28,7 @@ object SettingsReaderScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
         val readerPref = remember { context.appGraph.readerPreferences }
+        val autoAdaptWidePages by readerPref.autoAdaptWidePagesToPortrait.collectAsState()
 
         return listOf(
             Preference.PreferenceItem.ListPreference(
@@ -63,6 +64,41 @@ object SettingsReaderScreen : SearchableSettings {
                 preference = readerPref.loadAheadOnlyOverWifi,
                 title = stringResource(MR.strings.pref_load_ahead_only_over_wifi),
                 subtitle = stringResource(MR.strings.pref_load_ahead_only_over_wifi_summary),
+            ),
+            // V4.4: 阅读器核心增强设置项
+            Preference.PreferenceItem.SwitchPreference(
+                preference = readerPref.autoAdaptWidePagesToPortrait,
+                title = stringResource(MR.strings.pref_auto_adapt_wide_pages_portrait),
+                subtitle = stringResource(MR.strings.pref_auto_adapt_wide_pages_portrait_summary),
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = readerPref.widePageFitMode,
+                entries = mapOf(
+                    0 to stringResource(MR.strings.wide_page_fit_rotate),
+                    1 to stringResource(MR.strings.wide_page_fit_split),
+                ),
+                title = stringResource(MR.strings.pref_wide_page_fit_mode),
+                visible = autoAdaptWidePages,
+            ),
+            Preference.PreferenceItem.ListPreference(
+                preference = readerPref.prefetchDistance,
+                entries = mapOf(
+                    0 to stringResource(MR.strings.off),
+                    3 to "3",
+                    5 to "5",
+                    10 to "10",
+                ),
+                title = stringResource(MR.strings.pref_prefetch_distance),
+            ),
+            Preference.PreferenceItem.SwitchPreference(
+                preference = readerPref.autoDetectReadingMode,
+                title = stringResource(MR.strings.pref_auto_detect_reading_mode),
+                subtitle = stringResource(MR.strings.pref_auto_detect_reading_mode_summary),
+            ),
+            Preference.PreferenceItem.SwitchPreference(
+                preference = readerPref.saveScrollOffset,
+                title = stringResource(MR.strings.pref_save_scroll_offset),
+                subtitle = stringResource(MR.strings.pref_save_scroll_offset_summary),
             ),
             getDisplayGroup(readerPreferences = readerPref),
             getEInkGroup(readerPreferences = readerPref),

@@ -18,5 +18,7 @@ data class LibraryItem(
         val unreadCount: Long,
         val isLocal: Boolean,
         val sourceLanguage: String,
+        // 新增：更新时间角标时间戳（epochMillis），null 表示不显示
+        val lastUpdated: Long?,
     )
 }

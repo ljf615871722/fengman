@@ -17,6 +17,8 @@ interface UpdatesRepository {
         hideExcludedScanlators: Boolean,
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
+        // 新增：按来源筛选，空集合表示不过滤（参数放末尾且带默认值以保持公开签名兼容）
+        sourceIds: Set<Long> = emptySet(),
     ): Flow<List<UpdatesWithRelations>>
 
     fun subscribeWithRead(read: Boolean, after: Instant, limit: Long): Flow<List<UpdatesWithRelations>>

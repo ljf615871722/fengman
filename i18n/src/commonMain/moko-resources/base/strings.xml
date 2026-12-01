@@ -1093,4 +1093,23 @@
     <string name="donationCampaign.paragraph3">Regardless, Mihon will continue to be maintained by me and the volunteers, and it will stay open source.</string>
     <string name="donationCampaign.contactPlatform">Discord</string>
     <string name="donationCampaign.dismiss">Dismiss</string>
+    <!-- V4.3: 标签菜单与长按书架入口 -->
+    <string name="action_search_in_library">Search in library</string>
+    <string name="action_add_to_library_first">Add to library first</string>
+    <!-- V4.4: 阅读器核心增强 -->
+    <string name="pref_auto_adapt_wide_pages_portrait">Auto-adapt wide pages to portrait</string>
+    <string name="pref_auto_adapt_wide_pages_portrait_summary">Rotate or split wide pages for a better portrait reading experience</string>
+    <string name="pref_wide_page_fit_mode">Wide page fit mode</string>
+    <string name="wide_page_fit_rotate">Rotate 90° to fill screen</string>
+    <string name="wide_page_fit_split">Split into two pages</string>
+    <string name="pref_prefetch_distance">Prefetch distance</string>
+    <string name="pref_auto_detect_reading_mode">Auto-detect reading mode</string>
+    <string name="pref_auto_detect_reading_mode_summary">Detect page or webtoon mode from the first page when reading mode is default</string>
+    <string name="pref_save_scroll_offset">Save scroll offset</string>
+    <string name="pref_save_scroll_offset_summary">Restore the exact scroll position when reopening a webtoon chapter</string>
+    <!-- V4.4: 来源筛选 / 更新时间角标 / 分类索引 / 重读文案 -->
+    <string name="filter_by_source">Filter by source</string>
+    <string name="action_display_last_updated_badge">Show last updated badge</string>
+    <string name="jump_to_category_index">Category index for quick scrolling</string>
+    <string name="action_restart_reading">Restart reading</string>
 </resources>

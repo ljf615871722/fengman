@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -47,6 +50,8 @@ fun UpdatesFilterDialog(
         tabTitles = listOf(
             stringResource(MR.strings.action_filter),
             stringResource(MR.strings.categories),
+            // 新增：来源筛选 Tab
+            stringResource(MR.strings.filter_by_source),
         ),
     ) { page ->
         Column(
@@ -57,6 +62,8 @@ fun UpdatesFilterDialog(
             when (page) {
                 0 -> FilterSheet(viewModel = viewModel)
                 1 -> CategoryFilterSheet(viewModel = viewModel)
+                // 新增：来源多选列表
+                2 -> SourceFilterSheet(viewModel = viewModel)
             }
         }
     }
@@ -169,6 +176,50 @@ private fun ColumnScope.CategoryFilterSheet(
                     viewModel.cycleCategory(category)
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.SourceFilterSheet(
+    viewModel: UpdatesSettingsViewModel,
+) {
+    Text(
+        stringResource(MR.strings.filter_by_source),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = SettingsItemsPaddings.Horizontal,
+                vertical = SettingsItemsPaddings.Vertical,
+            ),
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(MaterialTheme.padding.extraSmall))
+
+    // 新增：从 ViewModel 的 SourceManager 读取已安装来源列表，供多选筛选使用
+    val sources by viewModel.sourceManager.sources.collectAsState(initial = emptyList())
+    val selectedIds by viewModel.filterSourceIds.collectAsState()
+
+    LazyColumn {
+        items(sources, key = { it.id }) { source ->
+            Row(
+                modifier = Modifier
+                    .clickable { viewModel.toggleSource(source.id) }
+                    .fillMaxWidth()
+                    .padding(horizontal = SettingsItemsPaddings.Horizontal),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = source.name,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Checkbox(
+                    checked = source.id in selectedIds,
+                    onCheckedChange = { viewModel.toggleSource(source.id) },
+                )
+            }
         }
     }
 }

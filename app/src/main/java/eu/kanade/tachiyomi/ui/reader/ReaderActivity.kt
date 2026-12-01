@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
@@ -789,6 +790,21 @@ class ReaderActivity : BaseActivity() {
      * Forces the user preferred [orientation] on the activity.
      */
     private fun setOrientation(orientation: Int) {
+        // V4.4: 开启横幅适配竖屏时，用户方向为竖屏/自由类则强制锁定竖屏，
+        // 避免横图旋转 90° 后随设备方向再次翻转
+        if (viewModel.readerPreferences.autoAdaptWidePagesToPortrait.get()) {
+            val current = ReaderOrientation.fromPreference(orientation)
+            if (current == ReaderOrientation.DEFAULT ||
+                current == ReaderOrientation.FREE ||
+                current == ReaderOrientation.LOCKED_PORTRAIT ||
+                current == ReaderOrientation.REVERSE_PORTRAIT
+            ) {
+                if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+                return
+            }
+        }
         val newOrientation = ReaderOrientation.fromPreference(orientation)
         if (newOrientation.flag != requestedOrientation) {
             requestedOrientation = newOrientation.flag

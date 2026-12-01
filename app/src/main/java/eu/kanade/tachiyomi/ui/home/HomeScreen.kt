@@ -91,6 +91,8 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 object HomeScreen : Screen() {
 
     private val librarySearchEvent = Channel<String>()
+    // V4.3: 从漫画详情长按"在书架"按钮跳到某分类
+    private val openCategoryEvent = Channel<Long>()
     private val openTabEvent = Channel<Tab>()
     private val showBottomNavEvent = Channel<Boolean>()
 
@@ -272,6 +274,13 @@ object HomeScreen : Screen() {
                     librarySearchEvent.receiveAsFlow().collectLatest {
                         goToLibraryTab()
                         LibraryTab.search(it)
+                    }
+                }
+                launch {
+                    // V4.3: 切到书架并定位到指定分类
+                    openCategoryEvent.receiveAsFlow().collectLatest { categoryId ->
+                        goToLibraryTab()
+                        LibraryTab.openCategory(categoryId)
                     }
                 }
                 launch {
@@ -524,6 +533,11 @@ object HomeScreen : Screen() {
 
     suspend fun search(query: String) {
         librarySearchEvent.send(query)
+    }
+
+    // V4.3: 跳到书架的指定分类
+    suspend fun openCategory(categoryId: Long) {
+        openCategoryEvent.send(categoryId)
     }
 
     suspend fun openTab(tab: Tab) {

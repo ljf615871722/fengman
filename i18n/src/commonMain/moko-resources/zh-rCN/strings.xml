@@ -960,4 +960,23 @@
     <string name="follow_language">跟随系统语言</string>
     <string name="time_24_hours">24小时</string>
     <string name="time_12_hours">12小时</string>
+    <!-- V4.3: 标签菜单与长按书架入口 -->
+    <string name="action_search_in_library">在书架中搜索</string>
+    <string name="action_add_to_library_first">请先添加到书架</string>
+    <!-- V4.4: 阅读器核心增强 -->
+    <string name="pref_auto_adapt_wide_pages_portrait">横幅内容自动适配竖屏</string>
+    <string name="pref_auto_adapt_wide_pages_portrait_summary">自动旋转或拆分宽图，获得更好的竖屏阅读体验</string>
+    <string name="pref_wide_page_fit_mode">宽图适配方式</string>
+    <string name="wide_page_fit_rotate">整页旋转 90° 填满屏幕</string>
+    <string name="wide_page_fit_split">拆分为两页</string>
+    <string name="pref_prefetch_distance">预取距离</string>
+    <string name="pref_auto_detect_reading_mode">自动识别阅读模式</string>
+    <string name="pref_auto_detect_reading_mode_summary">阅读模式为默认时，根据第一页自动识别页漫或条漫</string>
+    <string name="pref_save_scroll_offset">保存滚动偏移</string>
+    <string name="pref_save_scroll_offset_summary">重新打开条漫章节时恢复到精确的滚动位置</string>
+    <!-- V4.4: 来源筛选 / 更新时间角标 / 分类索引 / 重读文案 -->
+    <string name="filter_by_source">按来源筛选</string>
+    <string name="action_display_last_updated_badge">显示更新时间角标</string>
+    <string name="jump_to_category_index">分组字母索引，用于快速滚动定位</string>
+    <string name="action_restart_reading">重新阅读</string>
 </resources>
