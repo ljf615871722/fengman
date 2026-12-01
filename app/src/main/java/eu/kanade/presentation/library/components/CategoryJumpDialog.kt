@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.category.visualName
+import kotlinx.coroutines.launch
 import tachiyomi.domain.category.model.Category
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -61,6 +63,8 @@ fun CategoryJumpDialog(
     // 新增：右侧字母索引条。遵循书架原序，索引仅做快速滚动定位，不重排列表。
     // 首字母取显示名首字符（中文按 Unicode 字符，不引入拼音库）；索引项排序用中文 Collator 比较。
     val listState = rememberLazyListState()
+    // V4.4 修复：LazyListState.scrollToItem 是 suspend 函数，需在协程里调用。
+    val coroutineScope = rememberCoroutineScope()
     val indexLetters = remember(entries) {
         val collator = Collator.getInstance(Locale.CHINESE)
         entries
@@ -137,7 +141,7 @@ fun CategoryJumpDialog(
                                             }
                                             if (target >= 0) {
                                                 // 索引项与过滤后列表同步：搜索时只显示匹配项首字母
-                                                listState.scrollToItem(target)
+                                                coroutineScope.launch { listState.scrollToItem(target) }
                                             }
                                         }
                                         .padding(vertical = 2.dp),
