@@ -1,7 +1,6 @@
 package eu.kanade.presentation.manga
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -38,10 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -280,11 +275,9 @@ private fun MangaScreenSmallImpl(
 ) {
     val chapterListState = rememberLazyListState()
 
-    // 新增：小屏 hero 折叠动画。章节列表滚动后把 MangaInfoBox 高度收起，复用已有的 titleAlpha/backgroundAlpha 联动。
-    val heroHeight by animateDpAsState(
-        targetValue = if (chapterListState.firstVisibleItemIndex > 0) 0.dp else 200.dp,
-        label = "Hero Height",
-    )
+    // V4.4 修复：hero 折叠只用透明度淡出，不再固定高度。
+    // 固定 200.dp 会挤压长标题（封面 + 两行大标题 + 作者实际超过 200dp），
+    // 导致标题贴边/被截。恢复原版自适应高度，滚动时该 item 本身会随列表移出屏幕。
     val heroAlpha by animateFloatAsState(
         targetValue = if (chapterListState.firstVisibleItemIndex > 0) 0f else 1f,
         label = "Hero Alpha",
@@ -404,24 +397,18 @@ private fun MangaScreenSmallImpl(
                         key = MangaScreenItem.INFO_BOX,
                         contentType = MangaScreenItem.INFO_BOX,
                     ) {
-                        // 新增：外层 Box 控制高度与透明度，章节列表滚动后自然折叠（大屏路径不动）
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(heroHeight)
-                                .clip(RectangleShape),
-                        ) {
-                            Box(modifier = Modifier.alpha(heroAlpha)) {
-                                MangaInfoBox(
-                                    isTabletUi = false,
-                                    appBarPadding = topPadding,
-                                    manga = state.manga,
-                                    source = remember { state.source },
-                                    isStubSource = remember { state.source is StubSource },
-                                    onCoverClick = onCoverClicked,
-                                    doSearch = onSearch,
-                                )
-                            }
+                        // V4.4 修复：不再用固定高度包裹（会把长标题挤到贴边）。
+                        // 只做透明度淡出；高度由 MangaInfoBox 内容自适应，滚动时随列表自然移出。
+                        Box(modifier = Modifier.alpha(heroAlpha).fillMaxWidth()) {
+                            MangaInfoBox(
+                                isTabletUi = false,
+                                appBarPadding = topPadding,
+                                manga = state.manga,
+                                source = remember { state.source },
+                                isStubSource = remember { state.source is StubSource },
+                                onCoverClick = onCoverClicked,
+                                doSearch = onSearch,
+                            )
                         }
                     }
 
