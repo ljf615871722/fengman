@@ -82,18 +82,22 @@ internal fun LazyListScope.updatesUiItems(
     onClickCover: (UpdatesItem) -> Unit,
     onClickUpdate: (UpdatesItem) -> Unit,
     onDownloadChapter: (List<UpdatesItem>, ChapterDownloadAction) -> Unit,
+    // 新增：来源分组头的折叠回调（末尾可选参数，既有调用点无需改动）。
+    onToggleSourceGroup: (Long) -> Unit = {},
 ) {
     items(
         items = uiModels,
         contentType = {
             when (it) {
                 is UpdatesUiModel.Header -> "header"
+                is UpdatesUiModel.SourceHeader -> "sourceHeader"
                 is UpdatesUiModel.Item -> "item"
             }
         },
         key = {
             when (it) {
                 is UpdatesUiModel.Header -> "updatesHeader-${it.hashCode()}"
+                is UpdatesUiModel.SourceHeader -> "updatesSourceHeader-${it.group.sourceId}"
                 is UpdatesUiModel.Item -> "updates-${it.item.update.mangaId}-${it.item.update.chapterId}"
             }
         },
@@ -103,6 +107,14 @@ internal fun LazyListScope.updatesUiItems(
                 ListGroupHeader(
                     modifier = Modifier.animateItem(),
                     text = relativeDateText(item.date),
+                )
+            }
+            is UpdatesUiModel.SourceHeader -> {
+                // 新增：来源名 + 计数 + 折叠。
+                UpdateGroupHeaderRow(
+                    modifier = Modifier.animateItem(),
+                    group = item.group,
+                    onToggle = { onToggleSourceGroup(item.group.sourceId) },
                 )
             }
             is UpdatesUiModel.Item -> {

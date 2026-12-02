@@ -144,6 +144,43 @@ class LibraryPreferences(
 
     val categoryNumberOfItems: Preference<Boolean> = preferenceStore.getBoolean("display_number_of_items", false)
 
+    // 动态分组：维度持久化使用枚举 name（CATEGORY/AUTHOR/TAG/SOURCE/STATUS/UNGROUPED）。
+    // domain 层不能依赖 app 层枚举，这里保留同名枚举，UI 层按 name 做转换。
+    val libraryGroupingMode: Preference<LibraryGroupingMode> = preferenceStore.getEnum(
+        "library_grouping_mode",
+        LibraryGroupingMode.CATEGORY,
+    )
+
+    /** 动态虚拟组沉到底部；默认开启。 */
+    val groupedCategoriesAtBottom: Preference<Boolean> = preferenceStore.getBoolean(
+        "library_grouped_categories_at_bottom",
+        true,
+    )
+
+    /** 所有分类放进一个长列表（而非分页）；默认开启。 */
+    val showAllCategoriesInOneList: Preference<Boolean> = preferenceStore.getBoolean(
+        "library_show_all_categories_in_one_list",
+        true,
+    )
+
+    /** Hopper 悬浮按钮停靠位置。 */
+    val hopperPosition: Preference<HopperPosition> = preferenceStore.getEnum(
+        "library_hopper_position",
+        HopperPosition.CENTER,
+    )
+
+    /** 记录各维度下用户折叠的分组 key（内存态之外做持久化）。 */
+    val collapsedGroupKeys: Preference<Set<String>> = preferenceStore.getStringSet(
+        Preference.appStateKey("library_collapsed_group_keys"),
+        emptySet(),
+    )
+
+    /** 按维度保存上次选中的组索引，切维度后重置为 0。 */
+    val lastUsedGroupIndex: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("library_last_used_group_index"),
+        0,
+    )
+
     // Fork (personal use): opt-in automatic grouping of the library by manga author.
     // When on, uncategorised favourites are moved into one category per author
     // (see GroupLibraryByAuthor); manga already in a manual category is left alone.
@@ -158,6 +195,27 @@ class LibraryPreferences(
     val lowMemoryMode: Preference<Boolean> = preferenceStore.getBoolean(
         "pref_library_low_memory_mode",
         false,
+    )
+
+    // 隐藏分类的 id 集合。LibraryViewModel.applyGrouping 会过滤这些分类，
+    // 设置页可查看/编辑它们；getObjectSetFromStringSet 存 Long 集合。
+    val hiddenCategoryIds: Preference<Set<Long>> = preferenceStore.getObjectSetFromStringSet(
+        Preference.appStateKey("hidden_category_ids"),
+        emptySet(),
+        serializer = { it.toString() },
+        deserializer = { it.toLongOrNull() },
+    )
+
+    // 手动排序：漫画 id 列表，顺序即书架显示顺序；空列表表示未设置。
+    // 与 feat-tier2-a 的约定一致：sortCategoryIds 直接返回此顺序，可给未分类显示用。
+    val libraryManualSortOrder: Preference<List<Long>> = preferenceStore.getObjectFromString(
+        "library_manual_sort_order",
+        emptyList(),
+        serializer = { ids -> ids.joinToString(",") },
+        deserializer = { serialized ->
+            if (serialized.isEmpty()) emptyList()
+            else serialized.split(",").mapNotNull { it.trim().toLongOrNull() }
+        },
     )
 
     val categorizedDisplaySettings: Preference<Boolean> = preferenceStore.getBoolean("categorized_display", false)
@@ -258,6 +316,23 @@ class LibraryPreferences(
         Disabled,
     }
 
+    /** 动态书架分组维度，与 app 层 LibraryGroupingMode 逐项同名。 */
+    enum class LibraryGroupingMode {
+        CATEGORY,
+        AUTHOR,
+        TAG,
+        SOURCE,
+        STATUS,
+        UNGROUPED,
+    }
+
+    /** Hopper 悬浮按钮停靠位置。 */
+    enum class HopperPosition {
+        LEFT,
+        CENTER,
+        RIGHT,
+    }
+
     companion object {
         const val DEVICE_ONLY_ON_WIFI = "wifi"
         const val DEVICE_NETWORK_NOT_METERED = "network_not_metered"
@@ -274,10 +349,14 @@ class LibraryPreferences(
         const val DEFAULT_CATEGORY_PREF_KEY = "default_category"
         private const val LIBRARY_UPDATE_CATEGORIES_PREF_KEY = "library_update_categories"
         private const val LIBRARY_UPDATE_CATEGORIES_EXCLUDE_PREF_KEY = "library_update_categories_exclude"
+        // 隐藏分类偏好 key，供设置页与 ViewModel 引用。
+        // 此偏好 key 不与上面的 "library_manual_sort_order" 重叠，无需登记。
+        const val HIDDEN_CATEGORY_IDS_PREF_KEY = "hidden_category_ids"
         val categoryPreferenceKeys = setOf(
             DEFAULT_CATEGORY_PREF_KEY,
             LIBRARY_UPDATE_CATEGORIES_PREF_KEY,
             LIBRARY_UPDATE_CATEGORIES_EXCLUDE_PREF_KEY,
+            HIDDEN_CATEGORY_IDS_PREF_KEY,
         )
     }
 }

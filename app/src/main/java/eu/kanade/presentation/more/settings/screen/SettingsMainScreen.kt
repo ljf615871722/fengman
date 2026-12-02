@@ -1,13 +1,12 @@
 package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
@@ -17,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,7 +84,8 @@ object SettingsMainScreen : Screen() {
         val topBarState = rememberTopAppBarState()
         // Fork V3.9: glass top bar — the list below is the Haze blur source.
         val glassHazeState = rememberGlassHazeState()
-        // 墨卷：手机单窗格用刊头大标题；平板双窗格保留紧凑 AppBar。
+        // Fork V4: BiliPai-style large header (circular back + big title + pill search).
+        // Only for the phone (single-pane) layout; tablets keep the compact AppBar.
         val useLargeHeader = !twoPane
 
         Scaffold(
@@ -150,16 +151,12 @@ object SettingsMainScreen : Screen() {
                         if (twoPane) {
                             modifier = Modifier
                                 .padding(horizontal = 12.dp)
-                                // 墨卷：双栏选中项方角 + 发丝线描边，纸底色，无投影
+                                // 枫漫 V4.1：双栏选中卡片用 medium 16dp 圆角
+                                .clip(RoundedCornerShape(16.dp))
                                 .then(
                                     if (selected) {
-                                        Modifier
-                                            .background(MaterialTheme.colorScheme.surface, RectangleShape)
-                                            .border(
-                                                width = 1.dp,
-                                                color = MaterialTheme.colorScheme.outlineVariant,
-                                                shape = RectangleShape,
-                                            )
+                                        // 枫漫 V4.1：平铺卡 + 淡描边替代厚重色块
+                                        Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
                                     } else {
                                         Modifier
                                     },

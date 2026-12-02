@@ -1,13 +1,21 @@
 package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +47,9 @@ fun LibraryToolbar(
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
+    // 动态分组新增可选参数（追加在末尾，原公开签名逐字不变）。
+    groupingMode: eu.kanade.tachiyomi.ui.library.LibraryGroupingMode? = null,
+    onGroupingModeSelected: ((eu.kanade.tachiyomi.ui.library.LibraryGroupingMode) -> Unit)? = null,
 ) = when {
     selectedCount > 0 -> LibrarySelectionToolbar(
         selectedCount = selectedCount,
@@ -56,6 +67,8 @@ fun LibraryToolbar(
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
         scrollBehavior = scrollBehavior,
+        groupingMode = groupingMode,
+        onGroupingModeSelected = onGroupingModeSelected,
     )
 }
 
@@ -70,6 +83,8 @@ private fun LibraryRegularToolbar(
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
+    groupingMode: eu.kanade.tachiyomi.ui.library.LibraryGroupingMode? = null,
+    onGroupingModeSelected: ((eu.kanade.tachiyomi.ui.library.LibraryGroupingMode) -> Unit)? = null,
 ) {
     val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
     SearchToolbar(
@@ -81,6 +96,12 @@ private fun LibraryRegularToolbar(
                     modifier = Modifier.weight(1f, false),
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (groupingMode != null && onGroupingModeSelected != null) {
+                    LibraryGroupingModePill(
+                        currentMode = groupingMode,
+                        onModeSelected = onGroupingModeSelected,
+                    )
+                }
                 if (title.numberOfManga != null) {
                     Pill(
                         text = "${title.numberOfManga}",
@@ -156,3 +177,34 @@ data class LibraryToolbarTitle(
     val text: String,
     val numberOfManga: Int? = null,
 )
+
+/**
+ * 动态分组维度切换 Pill：显示当前维度，点开在六个维度间切换。
+ * 使用中文硬编码文案，不新增 i18n key；颜色全部来自 MaterialTheme.colorScheme。
+ */
+@Composable
+fun LibraryGroupingModePill(
+    currentMode: eu.kanade.tachiyomi.ui.library.LibraryGroupingMode,
+    onModeSelected: (eu.kanade.tachiyomi.ui.library.LibraryGroupingMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val modes = eu.kanade.tachiyomi.ui.library.LibraryGroupingMode.entries
+
+    Box(modifier = modifier) {
+        TextButton(onClick = { expanded = true }) {
+            Text(text = "分组：${currentMode.displayName}")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            modes.forEach { mode ->
+                DropdownMenuItem(
+                    text = { Text(text = mode.displayName) },
+                    onClick = {
+                        expanded = false
+                        onModeSelected(mode)
+                    },
+                )
+            }
+        }
+    }
+}

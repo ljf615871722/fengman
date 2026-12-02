@@ -150,11 +150,8 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                 )
             },
             floatingActionButton = {
-                // 墨卷：主操作按钮用朱砂红实色、方角（继承令牌）
                 SmallExtendedFloatingActionButton(
                     text = { Text(text = stringResource(MR.strings.migrationConfigScreen_continueButtonText)) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = {
                         Icon(imageVector = MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
                     },
@@ -241,7 +238,7 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
         key: (MigrationSource) -> Any,
         onClick: () -> Unit,
     ) {
-        // 墨卷：扁平卡方角、发丝线描边，卡片之间以间距分隔（firstItem/lastItem 仅微调首尾留白）
+        // 枫漫 V4.1：统一使用大圆角扁平卡，卡片之间以间距分隔（firstItem/lastItem 仅微调首尾留白）
         val shape = MaterialTheme.shapes.large
 
         ReorderableItem(

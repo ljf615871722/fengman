@@ -1,5 +1,6 @@
 package eu.kanade.presentation.manga
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -23,20 +25,26 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +54,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastMap
+import coil3.asDrawable
+import coil3.imageLoader
+import coil3.request.ImageRequest
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
@@ -56,12 +67,16 @@ import eu.kanade.presentation.manga.components.MangaChapterListItem
 import eu.kanade.presentation.manga.components.MangaInfoBox
 import eu.kanade.presentation.manga.components.MangaToolbar
 import eu.kanade.presentation.manga.components.MissingChapterCountListItem
+import eu.kanade.presentation.manga.components.RelatedManga
+import eu.kanade.presentation.manga.components.RelatedMangaRow
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.presentation.theme.colorscheme.CoverColorExtractor
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import eu.kanade.tachiyomi.util.system.getBitmapOrNull
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
 import tachiyomi.domain.chapter.model.Chapter
@@ -131,6 +146,13 @@ fun MangaScreen(
     // V4.3: 标签在书架搜索 / 长按添加书架跳分类
     onLibraryTagSearch: (String) -> Unit = {},
     onJumpToCategory: (() -> Unit)? = null,
+    // V4.4 补丁: 长按标签走全局搜索，透传给 ExpandableMangaDescription
+    onGlobalTagSearch: (String) -> Unit = {},
+    // V4.4: 封面自动主题色开关，默认关闭不影响现有行为
+    useCoverTheme: Boolean = false,
+    // V4.4 源站推荐：默认关闭，开启后在章节列表上方显示相关推荐卡片行
+    showRelated: Boolean = false,
+    onRelatedClick: (RelatedManga) -> Unit = {},
 ) {
     val context = LocalContext.current
     val onCopyTagToClipboard: (tag: String) -> Unit = {
@@ -139,10 +161,27 @@ fun MangaScreen(
         }
     }
 
-    if (!isTabletUi) {
-        MangaScreenSmallImpl(
-            state = state,
-            snackbarHostState = snackbarHostState,
+    // V4.4: 从封面提取种子色。只在开关打开时读取，提取失败回退默认主题。
+    // TODO(阅读器): 阅读器 View 背景不属于 Compose 主题体系；可在 ReaderActivity 用同一 seed 设 window.background，本次不改 ReaderActivity。
+    var coverSeed by remember { mutableStateOf<Color?>(null) }
+    LaunchedEffect(useCoverTheme, state.manga.id, state.manga.coverLastModified) {
+        if (!useCoverTheme) {
+            coverSeed = null
+            return@LaunchedEffect
+        }
+        coverSeed = rememberCoverSeed(context, state.manga.thumbnailUrl)
+    }
+    // seed 为 null 或开关关闭时，mangaCoverColorScheme 回退到当前色系，包裹前后行为一致。
+    val coverColorScheme = mangaCoverColorScheme(
+        seed = coverSeed.takeIf { useCoverTheme },
+        dark = isSystemInDarkTheme(),
+    )
+
+    val content: @Composable () -> Unit = {
+        if (!isTabletUi) {
+            MangaScreenSmallImpl(
+                state = state,
+                snackbarHostState = snackbarHostState,
             nextUpdate = nextUpdate,
             chapterSwipeStartAction = chapterSwipeStartAction,
             chapterSwipeEndAction = chapterSwipeEndAction,
@@ -158,6 +197,7 @@ fun MangaScreen(
             onCopyTagToClipboard = onCopyTagToClipboard,
             onLibraryTagSearch = onLibraryTagSearch,
             onJumpToCategory = onJumpToCategory,
+            onGlobalTagSearch = onGlobalTagSearch,
             onFilterClicked = onFilterButtonClicked,
             onRefresh = onRefresh,
             onContinueReading = onContinueReading,
@@ -177,6 +217,8 @@ fun MangaScreen(
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
+            showRelated = showRelated,
+            onRelatedClick = onRelatedClick,
         )
     } else {
         MangaScreenLargeImpl(
@@ -197,6 +239,7 @@ fun MangaScreen(
             onCopyTagToClipboard = onCopyTagToClipboard,
             onLibraryTagSearch = onLibraryTagSearch,
             onJumpToCategory = onJumpToCategory,
+            onGlobalTagSearch = onGlobalTagSearch,
             onFilterButtonClicked = onFilterButtonClicked,
             onRefresh = onRefresh,
             onContinueReading = onContinueReading,
@@ -216,7 +259,35 @@ fun MangaScreen(
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
+            showRelated = showRelated,
+            onRelatedClick = onRelatedClick,
         )
+        }
+    }
+
+    // 派生色系为当前色系（开关关闭 / 提色失败）时无需包裹，行为和改动前完全一致。
+    val derivedFromCover = coverSeed != null && useCoverTheme
+    if (derivedFromCover) {
+        MaterialTheme(colorScheme = coverColorScheme) {
+            // LocalContentColor 跟随旧色系缓存，切换主题时显式同步，避免文字颜色与新背景不匹配。
+            CompositionLocalProvider(LocalContentColor provides coverColorScheme.onSurface) {
+                content()
+            }
+        }
+    } else {
+        content()
+    }
+}
+
+/** 从 Coil 缓存/网络读取封面位图并提色；失败返回 null，不阻塞详情页渲染。 */
+private suspend fun rememberCoverSeed(context: Context, thumbnailUrl: String?): Color? {
+    if (thumbnailUrl == null) return null
+    return try {
+        val request = ImageRequest.Builder(context).data(thumbnailUrl).build()
+        val bitmap = context.imageLoader.execute(request).image?.asDrawable(context.resources)?.getBitmapOrNull()
+        CoverColorExtractor.extract(bitmap)
+    } catch (_: Throwable) {
+        null
     }
 }
 
@@ -242,6 +313,8 @@ private fun MangaScreenSmallImpl(
     // V4.3: 标签在书架搜索 / 长按添加书架跳分类
     onLibraryTagSearch: (String) -> Unit = {},
     onJumpToCategory: (() -> Unit)? = null,
+    // V4.4 补丁: 长按标签走全局搜索
+    onGlobalTagSearch: (String) -> Unit = {},
 
     onFilterClicked: () -> Unit,
     onRefresh: () -> Unit,
@@ -272,6 +345,9 @@ private fun MangaScreenSmallImpl(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+    // V4.4 源站推荐
+    showRelated: Boolean = false,
+    onRelatedClick: (RelatedManga) -> Unit = {},
 ) {
     val chapterListState = rememberLazyListState()
 
@@ -443,8 +519,19 @@ private fun MangaScreenSmallImpl(
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
                             onLibraryTagSearch = onLibraryTagSearch,
+                            onGlobalTagSearch = onGlobalTagSearch,
                             onEditNotes = onEditNotesClicked,
                         )
+                    }
+
+                    // V4.4 源站推荐：章节列表上方显示，默认关闭
+                    if (showRelated) {
+                        item(key = "related_manga") {
+                            RelatedMangaRow(
+                                related = state.related,
+                                onOpen = onRelatedClick,
+                            )
+                        }
                     }
 
                     item(
@@ -499,6 +586,8 @@ fun MangaScreenLargeImpl(
     // V4.3: 标签在书架搜索 / 长按添加书架跳分类
     onLibraryTagSearch: (String) -> Unit = {},
     onJumpToCategory: (() -> Unit)? = null,
+    // V4.4 补丁: 长按标签走全局搜索
+    onGlobalTagSearch: (String) -> Unit = {},
 
     onFilterButtonClicked: () -> Unit,
     onRefresh: () -> Unit,
@@ -529,6 +618,9 @@ fun MangaScreenLargeImpl(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+    // V4.4 源站推荐
+    showRelated: Boolean = false,
+    onRelatedClick: (RelatedManga) -> Unit = {},
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -660,6 +752,7 @@ fun MangaScreenLargeImpl(
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
                             onLibraryTagSearch = onLibraryTagSearch,
+                            onGlobalTagSearch = onGlobalTagSearch,
                             onEditNotes = onEditNotesClicked,
                         )
                     }
@@ -677,6 +770,16 @@ fun MangaScreenLargeImpl(
                                 bottom = contentPadding.calculateBottomPadding(),
                             ),
                         ) {
+                            // V4.4 源站推荐：章节列表上方显示，默认关闭
+                            if (showRelated) {
+                                item(key = "related_manga") {
+                                    RelatedMangaRow(
+                                        related = state.related,
+                                        onOpen = onRelatedClick,
+                                    )
+                                }
+                            }
+
                             item(
                                 key = MangaScreenItem.CHAPTER_HEADER,
                                 contentType = MangaScreenItem.CHAPTER_HEADER,

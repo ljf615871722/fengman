@@ -147,8 +147,23 @@ class MangaScreen(
                 }
             },
             onTagSearch = { scope.launch { performGenreSearch(navigator, it, viewModel.source!!) } },
-            // V4.3: 标签菜单"在书架中搜索"——切到书架 tab 并按标签过滤
-            onLibraryTagSearch = { tag -> scope.launch { HomeScreen.search(tag) } },
+            // V4.3 修复：标签菜单"在书架中搜索"——必须先 pop 关掉详情页再发事件。
+            // 详情页盖在 HomeScreen 上时，HomeScreen 的事件收集协程已停止，
+            // 直接 channel.send 会一直挂起；即便收到，界面也仍停在详情页看不到结果。
+            // 与 performSearch 的 HomeScreen 分支（先 pop 再 search）保持一致。
+            onLibraryTagSearch = { tag ->
+                scope.launch {
+                    navigator.pop()
+                    HomeScreen.search(tag)
+                }
+            },
+            // V4.4: 长按标签走全局搜索；同样先 pop 再 push，避免详情页盖在 HomeScreen 上时 channel 发送挂起
+            onGlobalTagSearch = { tag ->
+                scope.launch {
+                    navigator.pop()
+                    navigator.push(GlobalSearchScreen(tag))
+                }
+            },
             // V4.3: 长按"在书架"按钮——已在书架时跳到所在分类
             onJumpToCategory = {
                 if (!successState.manga.favorite) {
@@ -180,6 +195,14 @@ class MangaScreen(
             onChapterSelected = viewModel::toggleSelection,
             onAllChapterSelected = viewModel::toggleAllSelection,
             onInvertSelection = viewModel::invertSelection,
+            // V4.4 源站推荐：在章节列表上方显示相关推荐卡片行；点击后先关页再搜索
+            showRelated = true,
+            onRelatedClick = { related ->
+                scope.launch {
+                    navigator.pop()
+                    HomeScreen.search(related.title)
+                }
+            },
         )
 
         var showScanlatorsDialog by remember { mutableStateOf(false) }

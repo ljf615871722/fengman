@@ -36,11 +36,18 @@ class AppUpdateChecker(
     }
 }
 
+/**
+ * 更新源改为枫漫 fork。
+ * 原值（fengman-v44-full 的 AppUpdateChecker.kt:39-45）：
+ *   nightly -> "mihonapp/mihon-preview"
+ *   stable  -> "mihonapp/mihon"
+ * 现统一指向 ljf615871722/mihon-fork，nightly 与 stable 两个分支都改。
+ */
 val GITHUB_REPO: String by lazy {
     if (isNightlyBuildType) {
-        "mihonapp/mihon-preview"
+        "ljf615871722/mihon-fork"
     } else {
-        "mihonapp/mihon"
+        "ljf615871722/mihon-fork"
     }
 }
 

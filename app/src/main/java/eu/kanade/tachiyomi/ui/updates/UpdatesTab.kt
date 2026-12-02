@@ -78,6 +78,9 @@ data object UpdatesTab : Tab {
             onCalendarClicked = { navigator.push(UpcomingScreen()) },
             onFilterClicked = viewModel::showFilterDialog,
             hasActiveFilters = state.hasActiveFilters,
+            // 新增：待更新预览入口与按源分组折叠回调。
+            onOpenUpcoming = { navigator.push(UpcomingScreen()) },
+            onToggleSourceGroup = viewModel::toggleSourceGroup,
         )
 
         val onDismissDialog = { viewModel.setDialog(null) }

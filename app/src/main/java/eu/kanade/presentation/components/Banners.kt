@@ -65,6 +65,30 @@ fun AppStateBanners(
     indexing: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    // 原有公开签名逐字保留，委托给带迁移结果槽位的新重载
+    AppStateBanners(
+        downloadedOnlyMode = downloadedOnlyMode,
+        incognitoMode = incognitoMode,
+        indexing = indexing,
+        migrationResultState = null,
+        modifier = modifier,
+        onViewMigrationDetails = {},
+    )
+}
+
+/**
+ * 新增重载：在原有 3 个状态横幅之后追加迁移结果横幅（第 4 槽）。
+ * 新增参数全部放在末尾并带默认值，不影响任何既有调用点。
+ */
+@Composable
+fun AppStateBanners(
+    downloadedOnlyMode: Boolean,
+    incognitoMode: Boolean,
+    indexing: Boolean,
+    migrationResultState: MigrationResultState? = null,
+    modifier: Modifier = Modifier,
+    onViewMigrationDetails: () -> Unit = {},
+) {
     val density = LocalDensity.current
     val mainInsets = WindowInsets.statusBars
     val mainInsetsTop = mainInsets.getTop(density)
@@ -110,7 +134,27 @@ fun AppStateBanners(
         }.fastMap { it.measure(constraints) }
         val incognitoHeight = incognitoPlaceable.fastMaxBy { it.height }?.height ?: 0
 
-        layout(constraints.maxWidth, indexingHeight + downloadedOnlyHeight + incognitoHeight) {
+        // 迁移结果槽位：第 4 槽，inset 顶部要扣掉前三个槽位的高度，避免重复消费状态栏 inset
+        val migrationPlaceable = subcompose(3) {
+            AnimatedVisibility(
+                visible = migrationResultState?.hasResult == true,
+                enter = expandVertically(),
+                exit = shrinkVertically(),
+            ) {
+                val top = (
+                    mainInsetsTop - indexingHeight - downloadedOnlyHeight - incognitoHeight
+                    ).coerceAtLeast(0)
+                val state = migrationResultState ?: MigrationResultState()
+                // 工厂签名：fun migrationResultBanner(state, onViewDetails): @Composable () -> Unit
+                migrationResultBanner(state = state, onViewDetails = onViewMigrationDetails)()
+            }
+        }.fastMap { it.measure(constraints) }
+        val migrationHeight = migrationPlaceable.fastMaxBy { it.height }?.height ?: 0
+
+        layout(
+            constraints.maxWidth,
+            indexingHeight + downloadedOnlyHeight + incognitoHeight + migrationHeight,
+        ) {
             indexingPlaceable.fastForEach {
                 it.place(0, 0)
             }
@@ -119,6 +163,9 @@ fun AppStateBanners(
             }
             incognitoPlaceable.fastForEach {
                 it.place(0, indexingHeight + downloadedOnlyHeight)
+            }
+            migrationPlaceable.fastForEach {
+                it.place(0, indexingHeight + downloadedOnlyHeight + incognitoHeight)
             }
         }
     }

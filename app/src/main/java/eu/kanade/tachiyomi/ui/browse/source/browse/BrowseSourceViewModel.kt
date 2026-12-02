@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.ui.browse.source.browse
 
 import android.content.res.Configuration
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.runtime.Immutable
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
@@ -27,8 +27,11 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.source.Source
+import tachiyomi.domain.manga.util.SavedSearchCodec
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.util.removeCovers
+import java.net.URLEncoder
+import java.net.URLDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +49,7 @@ import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
@@ -68,7 +72,7 @@ class BrowseSourceViewModel(
     @Assisted listingQuery: String?,
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val sourceManager: SourceManager,
-    sourcePreferences: SourcePreferences,
+    private val sourcePreferences: SourcePreferences,
     private val libraryPreferences: LibraryPreferences,
     private val coverCache: CoverCache,
     private val getRemoteManga: GetRemoteManga,
@@ -325,6 +329,75 @@ class BrowseSourceViewModel(
 
     fun setToolbarQuery(query: String?) {
         state.update { it.copy(toolbarQuery = query) }
+    }
+
+    // ===== 新增：已保存搜索（按来源隔离，持久化在 SourcePreferences） =====
+
+    companion object {
+        private const val SAVED_SEARCH_DELIMITER = "\u001F"
+    }
+
+    /** 当前保存搜索的偏好入口，按来源 ID 隔离。 */
+    private val savedSearchesPreference: Preference<Set<String>>
+        get() = sourcePreferences.savedSearches(sourceId)
+
+    /**
+     * 保存当前搜索：名称取当前查询词（无查询词时用「当前筛选」），
+     * 查询词与筛选条件都编码进持久化字符串，同名覆盖。
+     */
+    fun saveCurrentSearch() {
+        val current = state.value
+        val listing = current.listing as? Listing.Search ?: return
+        val rawName = listing.query?.takeIf { it.isNotBlank() } ?: "当前筛选"
+        saveSearch(rawName, listing.query, current.filters)
+    }
+
+    /** 用指定名称保存当前条件；供 UI 在需要自定义名称时调用。 */
+    fun saveCurrentSearch(name: String) {
+        val current = state.value
+        val listing = current.listing as? Listing.Search ?: return
+        saveSearch(name.ifBlank { "当前筛选" }, listing.query, current.filters)
+    }
+
+    private fun saveSearch(name: String, query: String?, filters: FilterList) {
+        if (name.contains(SAVED_SEARCH_DELIMITER)) return
+        val encodedQuery = URLEncoder.encode(query.orEmpty(), "UTF-8")
+        val encodedFilters = URLEncoder.encode(SavedSearchCodec.encode(filters), "UTF-8")
+        val record = listOf(name, encodedQuery, encodedFilters).joinToString(SAVED_SEARCH_DELIMITER)
+        savedSearchesPreference.set(
+            savedSearchesPreference.get()
+                .filterNot { it.startsWith("$name$SAVED_SEARCH_DELIMITER") }
+                .toSet() + record,
+        )
+    }
+
+    /** 已保存搜索的名称列表；持久化字符串被外部改坏时跳过损坏项。 */
+    fun getSavedSearches(): List<String> {
+        return savedSearchesPreference.get()
+            .mapNotNull { it.split(SAVED_SEARCH_DELIMITER, limit = 3).getOrNull(0) }
+            .filter { it.isNotEmpty() }
+            .sorted()
+    }
+
+    /** 删除指定名称的已保存搜索。 */
+    fun deleteSavedSearch(name: String) {
+        savedSearchesPreference.set(
+            savedSearchesPreference.get()
+                .filterNot { it.startsWith("$name$SAVED_SEARCH_DELIMITER") }
+                .toSet(),
+        )
+    }
+
+    /** 应用已保存搜索：还原查询词与筛选条件并重新发起搜索。 */
+    fun applySavedSearch(name: String) {
+        val record = savedSearchesPreference.get()
+            .firstOrNull { it.split(SAVED_SEARCH_DELIMITER, limit = 3).getOrNull(0) == name }
+            ?: return
+        val parts = record.split(SAVED_SEARCH_DELIMITER, limit = 3)
+        val query = runCatching { URLDecoder.decode(parts.getOrNull(1).orEmpty(), "UTF-8") }.getOrDefault("")
+        val encodedFilters = runCatching { URLDecoder.decode(parts.getOrNull(2).orEmpty(), "UTF-8") }.getOrDefault("")
+        val restoredFilters = SavedSearchCodec.decode(encodedFilters, source?.getFilterList() ?: FilterList())
+        search(query = query.ifEmpty { null }, filters = restoredFilters)
     }
 
     sealed class Listing(open val query: String?, open val filters: FilterList) {

@@ -1,14 +1,10 @@
 package eu.kanade.presentation.reader.appbars
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -17,7 +13,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
@@ -41,10 +36,10 @@ fun ReaderBottomBar(
     onClickSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 墨卷：实色 surface 平铺 + 发丝线描边；图标间以竖向发丝线分隔；裁边开启时用朱砂红点明状态。
-    val readerBarColor = MaterialTheme.colorScheme.surface
+    // 枫漫 V4.1：半透明 surface 底 + 淡描边平铺卡；图标统一用实色 onSurfaceVariant，
+    // 关闭裁边时不再用弱化的 tint 表达，保证工具栏图标清晰可读。
+    val readerBarColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val hairlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -55,7 +50,7 @@ fun ReaderBottomBar(
         shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = hairlineColor,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
         ),
     ) {
         Row(
@@ -73,15 +68,6 @@ fun ReaderBottomBar(
                 )
             }
 
-            // 墨卷：竖向发丝线分隔工具栏分组
-            Spacer(
-                modifier = Modifier
-                    .height(24.dp)
-                    .width(1.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .background(hairlineColor),
-            )
-
             IconButton(
                 onClick = onClickOrientation,
                 colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
@@ -92,34 +78,15 @@ fun ReaderBottomBar(
                 )
             }
 
-            Spacer(
-                modifier = Modifier
-                    .height(24.dp)
-                    .width(1.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .background(hairlineColor),
-            )
-
-            // 墨卷：裁边开启时图标用朱砂红点明状态
             IconButton(
                 onClick = onClickCropBorder,
-                colors = IconButtonDefaults.iconButtonColors(
-                    contentColor = if (cropEnabled) MaterialTheme.colorScheme.primary else iconColor,
-                ),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
             ) {
                 Icon(
                     imageVector = if (cropEnabled) MaterialSymbols.Rounded.Crop else CustomMaterialSymbols.Rounded.CropOff,
                     contentDescription = stringResource(MR.strings.pref_crop_borders),
                 )
             }
-
-            Spacer(
-                modifier = Modifier
-                    .height(24.dp)
-                    .width(1.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .background(hairlineColor),
-            )
 
             IconButton(
                 onClick = onClickSettings,

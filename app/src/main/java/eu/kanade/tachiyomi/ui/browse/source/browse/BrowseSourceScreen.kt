@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.browse.source.browse
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,6 +111,12 @@ data class BrowseSourceScreen(
         val haptic = LocalHapticFeedback.current
         val uriHandler = LocalUriHandler.current
         val snackbarHostState = remember { SnackbarHostState() }
+
+        // 新增：已保存搜索 chips 的刷新计数器（保存/删除后 +1 触发重读）。
+        var savedSearchesVersion by remember { mutableStateOf(0) }
+        val savedSearches = remember(savedSearchesVersion, sourceId) {
+            viewModel.getSavedSearches()
+        }
 
         val onHelpClick = { uriHandler.openUri(LocalSource.HELP_URL) }
         val onWebViewClick = f@{
@@ -203,6 +212,48 @@ data class BrowseSourceScreen(
                                 },
                                 label = {
                                     Text(text = stringResource(MR.strings.action_filter))
+                                },
+                            )
+                        }
+                    }
+
+                    // 新增：已保存搜索 chips，横向可滚动；点按应用，长按删除。
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = MaterialTheme.padding.small),
+                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                    ) {
+                        // 「保存当前搜索」chip：把当前搜索词与筛选条件持久化。
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                viewModel.saveCurrentSearch()
+                                savedSearchesVersion++
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = MaterialSymbols.RoundedFilled.Favorite,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                )
+                            },
+                            label = { Text(text = "保存当前搜索") },
+                        )
+                        savedSearches.forEach { name ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { viewModel.applySavedSearch(name) },
+                                label = { Text(text = name) },
+                                // 只拦截长按；普通点击仍交给 FilterChip 的 onClick 处理。
+                                modifier = Modifier.pointerInput(name) {
+                                    detectTapGestures(
+                                        onLongPress = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.deleteSavedSearch(name)
+                                            savedSearchesVersion++
+                                        },
+                                    )
                                 },
                             )
                         }

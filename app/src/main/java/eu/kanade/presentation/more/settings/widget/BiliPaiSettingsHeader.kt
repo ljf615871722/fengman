@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,11 +30,11 @@ import mihon.icons.materialsymbols.rounded.Search
 import tachiyomi.presentation.core.util.secondaryItemAlpha
 
 /**
- * 枫漫 V4.2「墨卷」：设置页大标题头部。
+ * 枫漫 V4.1：设置页大标题头部。
  *
  * 保留原有结构：返回按钮 + 大标题 + 搜索入口。
- * 视觉改为杂志编辑风：宋体大标题、朱砂红细分割线、全方角搜索框、
- * 发丝线描边、无投影；颜色全部取自 MaterialTheme.colorScheme。
+ * 视觉改为品牌规范：26sp Bold 标题、16dp 圆角平铺卡 + 淡描边、无投影、
+ * 主色强调搜索图标，颜色全部取自 MaterialTheme.colorScheme。
  */
 @Composable
 fun BiliPaiSettingsHeader(
@@ -43,7 +44,6 @@ fun BiliPaiSettingsHeader(
     searchPlaceholder: String,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -55,9 +55,14 @@ fun BiliPaiSettingsHeader(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    // 墨卷：方形返回按钮 + 发丝线描边，无投影
-                    .background(scheme.surface, RectangleShape)
-                    .border(width = 1.dp, color = scheme.outlineVariant, shape = RectangleShape)
+                    // 枫漫 V4.1：去掉投影，改用平铺圆角卡 + 淡描边
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = RoundedCornerShape(12.dp),
+                    )
                     .clickable(onClick = navigateUp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -65,38 +70,34 @@ fun BiliPaiSettingsHeader(
                     imageVector = MaterialSymbols.AutoMirroredRounded.ArrowBack,
                     contentDescription = null,
                     modifier = Modifier.size(22.dp),
-                    tint = scheme.onSurface,
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Text(
                 text = title,
                 modifier = Modifier.padding(start = 16.dp),
-                // 墨卷：宋体刊头 28sp Bold
-                fontSize = 28.sp,
+                // 枫漫 V4.1：标题 26sp Bold
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = scheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        // 墨卷：标题下朱砂红细线，分隔刊头与搜索区
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp)
-                .height(3.dp)
-                .background(scheme.primary, RectangleShape),
-        )
 
         Row(
             modifier = Modifier
-                .padding(top = 12.dp)
+                .padding(top = 16.dp)
                 .fillMaxWidth()
                 .height(48.dp)
-                // 墨卷：方角搜索框 + 发丝线，纸底色
-                .background(scheme.surface, RectangleShape)
-                .border(width = 1.dp, color = scheme.outlineVariant, shape = RectangleShape)
+                // 枫漫 V4.1：16dp 圆角搜索卡 + 淡描边，替代原先的胶囊 + 高底
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(16.dp),
+                )
                 .clickable(onClick = onSearchClick)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,16 +106,17 @@ fun BiliPaiSettingsHeader(
             Icon(
                 imageVector = MaterialSymbols.Rounded.Search,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                // 墨卷：搜索图标用朱砂红点题
-                tint = scheme.primary,
+                modifier = Modifier.size(24.dp),
+                // 枫漫 V4.1：搜索图标用品牌主色
+                tint = MaterialTheme.colorScheme.primary,
             )
             Text(
                 text = searchPlaceholder,
+                // 枫漫 V4.1：占位文案用 bodyLarge 15sp
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = scheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.secondaryItemAlpha(),
             )
         }

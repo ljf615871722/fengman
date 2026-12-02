@@ -36,6 +36,7 @@ import eu.kanade.domain.track.model.AutoTrackState
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
+import eu.kanade.presentation.manga.components.RelatedManga
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
@@ -200,6 +201,9 @@ class MangaViewModel(
         states.filterKeys { it in queuedChapterIds }
     }
 
+    // V4.4 源站推荐：由追踪服务搜索得到的推荐结果，失败时保持空列表（静默降级）
+    private val related = MutableStateFlow<List<RelatedManga>>(emptyList())
+
     private val hideMissingChapters = libraryPreferences.hideMissingChapters.get()
 
     private var hasPromptedToAddBefore = false
@@ -255,13 +259,17 @@ class MangaViewModel(
         scanlators,
         trackers,
         combine(selectedChapterIds, queuedDownloadStates.pausedWhileUnsubscribed(), ::Pair),
-        combine(dialog, isRefreshingData, ::Pair),
+        // V4.4 源站推荐：把 related 作为第 6 项输入时顶层 combine 会超出 5 个 flow 限制，
+        // 因此并入这个原有的嵌套 combine（3 个 flow），顶层仍只有 5 个输入
+        combine(dialog, isRefreshingData, related) { dialogState, refreshing, relatedList ->
+            Triple(dialogState, refreshing, relatedList)
+        },
     ) {
             mangaAndChapters,
             (availableScanlators, excludedScanlators),
             (trackingCount, hasLoggedInTrackers),
             (selectedIds, downloads),
-            (dialog, isRefreshingData),
+            (dialog, isRefreshingData, related),
         ->
         State.Success(
             manga = mangaAndChapters.manga,
@@ -283,6 +291,7 @@ class MangaViewModel(
             isRefreshingData = isRefreshingData,
             dialog = dialog,
             hideMissingChapters = hideMissingChapters,
+            related = related,
         )
     }
         // Composition would otherwise build these on first read, on the main thread, for every new state
@@ -330,6 +339,32 @@ class MangaViewModel(
                 )
                 isRefreshingData.value = false
             }
+        }
+
+        // V4.4 源站推荐：详情加载成功后用已登录的 MAL/AniList 搜索同类条目。
+        // 复用现有 trackerManager；任何失败（未登录、离线、限流）都静默为空。
+        viewModelScope.launch(Dispatchers.IO) {
+            val mangaTitle = state.filterIsInstance<State.Success>().first().manga.title
+            if (mangaTitle.isBlank()) return@launch
+            val trackers = listOf(trackerManager.myAnimeList, trackerManager.aniList)
+                .filter { it.isLoggedIn }
+            if (trackers.isEmpty()) return@launch
+            val results = trackers.map { tracker ->
+                runCatching { tracker.search(mangaTitle) }
+                    .getOrElse { emptyList() }
+                    .take(RELATED_PER_TRACKER)
+                    .mapNotNull { search ->
+                        search.title.takeIf { it.isNotBlank() }?.let { title ->
+                            RelatedManga(
+                                title = title,
+                                coverUrl = search.cover_url.takeIf { it.isNotBlank() },
+                                source = tracker.name,
+                            )
+                        }
+                    }
+            }.flatten()
+            // 按标题去重，保留每个源前若干条，避免某源刷屏
+            related.value = results.distinctBy { it.title }
         }
     }
 
@@ -1149,6 +1184,8 @@ class MangaViewModel(
             val isRefreshingData: Boolean = false,
             val dialog: Dialog? = null,
             val hideMissingChapters: Boolean = false,
+            // V4.4 源站推荐：新增末尾可选字段，默认空不影响原有调用方
+            val related: List<RelatedManga> = emptyList(),
         ) : State {
             val processedChapters by lazy {
                 chapters.applyFilters(manga).toList()
@@ -1231,6 +1268,9 @@ class MangaViewModel(
         }
     }
 }
+
+// V4.4 源站推荐：每个追踪源最多取几条，控制网络与列表长度
+private const val RELATED_PER_TRACKER = 6
 
 @Immutable
 sealed class ChapterList {

@@ -263,6 +263,8 @@ fun ExpandableMangaDescription(
     modifier: Modifier = Modifier,
     // V4.3: 点击标签后在书架搜索该标签
     onLibraryTagSearch: (String) -> Unit = {},
+    // V4.4: 长按标签直接全局搜索（详情页盖在 HomeScreen 上时先 pop 再 push）
+    onGlobalTagSearch: (String) -> Unit = {},
 ) {
     Column(modifier = modifier) {
         val (expanded, onExpanded) = rememberSaveable {
@@ -292,22 +294,32 @@ fun ExpandableMangaDescription(
             ) {
                 var showMenu by remember { mutableStateOf(false) }
                 var tagSelected by remember { mutableStateOf("") }
+
+                // V4.4: 标签单击直接进书架搜索；长按走全局搜索；菜单只保留源搜索与复制
+                val onTagClick: (String) -> Unit = { tag ->
+                    tagSelected = tag
+                    onLibraryTagSearch(tag)
+                }
+                val onTagLongClick: (String) -> Unit = { tag ->
+                    tagSelected = tag
+                    onGlobalTagSearch(tag)
+                }
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
                 ) {
-                    // V4.3: 第一项改为"在书架搜索"，源搜索移为第二项
-                    DropdownMenuItem(
-                        text = { Text(text = stringResource(MR.strings.action_search_in_library)) },
-                        onClick = {
-                            onLibraryTagSearch(tagSelected)
-                            showMenu = false
-                        },
-                    )
+                    // V4.4: 单击标签已直接搜书架，菜单保留源搜索/全局搜索/复制
                     DropdownMenuItem(
                         text = { Text(text = stringResource(MR.strings.action_search)) },
                         onClick = {
                             onTagSearch(tagSelected)
+                            showMenu = false
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(text = "全局搜索") },
+                        onClick = {
+                            onGlobalTagSearch(tagSelected)
                             showMenu = false
                         },
                     )
@@ -324,15 +336,16 @@ fun ExpandableMangaDescription(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                     ) {
-                        tags.forEach {
+                        tags.forEach { tag ->
                             TagsChip(
                                 modifier = DefaultTagChipModifier,
-                                text = it,
+                                text = tag,
                                 onClick = {
-                                    tagSelected = it
-                                    showMenu = true
+                                    onTagClick(tag)
                                 },
-                                onLongClick = { onCopyTagToClipboard(it) },
+                                onLongClick = {
+                                    onTagLongClick(tag)
+                                },
                             )
                         }
                     }
@@ -341,15 +354,16 @@ fun ExpandableMangaDescription(
                         contentPadding = PaddingValues(horizontal = MaterialTheme.padding.medium),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                     ) {
-                        items(items = tags) {
+                        items(items = tags) { tag ->
                             TagsChip(
                                 modifier = DefaultTagChipModifier,
-                                text = it,
+                                text = tag,
                                 onClick = {
-                                    tagSelected = it
-                                    showMenu = true
+                                    onTagClick(tag)
                                 },
-                                onLongClick = { onCopyTagToClipboard(it) },
+                                onLongClick = {
+                                    onTagLongClick(tag)
+                                },
                             )
                         }
                     }

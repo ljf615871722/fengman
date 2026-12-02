@@ -74,6 +74,12 @@ fun ReaderAppBars(
     cropEnabled: Boolean,
     onClickCropBorder: () -> Unit,
     onClickSettings: () -> Unit,
+
+    // V4.4: 阅读页快调入口（默认关闭，调用方按需开启）
+    showQuickSettings: Boolean = false,
+    onBrightnessChange: (Int) -> Unit = {},
+    onToggleFullscreen: () -> Unit = {},
+    onThemeChange: (Int) -> Unit = {},
 ) {
     val backgroundColor = MaterialTheme.colorScheme
         .surfaceColorAtElevation(3.dp)
@@ -175,6 +181,22 @@ fun ReaderAppBars(
                     onClickSettings = onClickSettings,
                 )
             }
+        }
+
+        // V4.4: 悬浮快调按钮，独立显示，不受顶/底栏显隐影响
+        if (showQuickSettings) {
+            ReaderQuickSettings(
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(MaterialTheme.padding.medium),
+                onBrightnessChange = onBrightnessChange,
+                onToggleFullscreen = onToggleFullscreen,
+                onThemeChange = onThemeChange,
+                onPreviousChapter = onPreviousChapter,
+                enabledPrevious = enabledPrevious,
+                onNextChapter = onNextChapter,
+                enabledNext = enabledNext,
+            )
         }
     }
 }

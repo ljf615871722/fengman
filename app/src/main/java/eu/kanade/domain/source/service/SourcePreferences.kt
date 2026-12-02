@@ -38,6 +38,16 @@ class SourcePreferences(
 
     val pinnedSources: Preference<Set<String>> = preferenceStore.getStringSet("pinned_catalogues", emptySet())
 
+    // 新增：已保存搜索，按「来源 ID」隔离存储。每条内容为「名称 + 分隔符 + 查询词 + 分隔符 + 编码后的筛选条件」。
+    // \u001F 已在 SavedSearchCodec 中用作字段分隔符，这里沿用；Preference<StringSet> 只存字符串，
+    // 因此查询词与筛选条件都做 URL 编码，避免分隔符和中文被误解析。
+    fun savedSearchesKey(sourceId: Long): String = "pref_saved_searches_$sourceId"
+
+    fun savedSearches(sourceId: Long): Preference<Set<String>> = preferenceStore.getStringSet(
+        savedSearchesKey(sourceId),
+        emptySet(),
+    )
+
     val lastUsedSource: Preference<Long> = preferenceStore.getLong(
         Preference.appStateKey("last_catalogue_source"),
         -1,

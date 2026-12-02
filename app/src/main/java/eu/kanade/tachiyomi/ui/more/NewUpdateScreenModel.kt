@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.more
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,13 +12,12 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.base.BasePreferences
-import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
+import eu.kanade.tachiyomi.data.updater.UpdateInstaller
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.ProgressListener
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.newCachelessCallWithProgress
-import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.storage.saveTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +47,7 @@ class NewUpdateScreenModel(
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
+        // 公开签名逐字保留，不新增 assisted 参数
         fun create(changelogInfo: String, downloadLink: String): NewUpdateScreenModel
     }
 
@@ -56,6 +55,17 @@ class NewUpdateScreenModel(
         get() = File(context.externalCacheDir, "update.apk")
 
     private var downloadJob: Job? = null
+
+    /**
+     * 下载完成后是否自动拉起系统安装确认。
+     * 新增的可选配置：默认 false，保持原有手动确认行为；开关由设置页写入后调用本方法开启。
+     * 注意：这里只是「自动弹出系统安装确认」，并非静默安装，用户仍需在系统界面确认。
+     */
+    private var autoInstallOnDownload: Boolean = false
+
+    fun setAutoInstallOnDownload(enabled: Boolean) {
+        autoInstallOnDownload = enabled
+    }
 
     fun startDownload() {
         if (downloadJob?.isActive == true) return
@@ -65,6 +75,10 @@ class NewUpdateScreenModel(
             try {
                 withContext(Dispatchers.IO) { downloadApk() }
                 state.update { it.copy(downloadProgress = 100, stage = Stage.Downloaded) }
+                if (autoInstallOnDownload) {
+                    // 下载成功后按用户设置自动拉起系统安装确认（非静默，仍需用户点击安装）
+                    installUpdate()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -104,11 +118,8 @@ class NewUpdateScreenModel(
     }
 
     fun installUpdate() {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkFile.getUriCompat(context), ExtensionInstaller.APK_MIME)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-        }
-        context.startActivity(intent)
+        // 统一走 UpdateInstaller 封装：FileProvider + ACTION_VIEW + FLAG_GRANT_READ_URI_PERMISSION
+        UpdateInstaller.installApk(context, apkFile)
     }
 
     @Immutable
