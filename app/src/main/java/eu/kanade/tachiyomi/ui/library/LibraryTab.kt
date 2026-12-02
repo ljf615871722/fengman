@@ -29,6 +29,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
+import eu.kanade.presentation.library.components.GroupSortDialog
 import eu.kanade.presentation.library.components.LibraryContent
 import eu.kanade.presentation.library.components.LibraryDynamicContent
 import eu.kanade.presentation.library.components.LibraryToolbar
@@ -196,7 +197,7 @@ data object LibraryTab : Tab {
                             contentPadding = contentPadding,
                             currentGroupIndex = state.coercedActiveCategoryIndex,
                             onToggleGroupCollapsed = viewModel::toggleGroupCollapsed,
-                            onSortGroup = { key -> viewModel.refreshGroup(key) },
+                            onSortGroup = { key -> viewModel.openSortGroupDialog(key) },
                             onRefreshGroup = { key -> viewModel.refreshGroup(key) },
                             onRefresh = { onClickRefresh(state.activeCategory) },
                             onCurrentGroupIndexChanged = viewModel::updateActiveCategoryIndex,
@@ -308,6 +309,14 @@ data object LibraryTab : Tab {
                         viewModel.removeMangas(dialog.manga, deleteManga, deleteChapter)
                         viewModel.clearSelection()
                     },
+                )
+            }
+            is LibraryViewModel.Dialog.SortGroup -> {
+                GroupSortDialog(
+                    label = dialog.label,
+                    currentSort = viewModel.currentGroupSort(dialog.key),
+                    onSelect = { mode, direction -> viewModel.setGroupSort(dialog.key, mode, direction) },
+                    onDismiss = onDismissRequest,
                 )
             }
             null -> {}

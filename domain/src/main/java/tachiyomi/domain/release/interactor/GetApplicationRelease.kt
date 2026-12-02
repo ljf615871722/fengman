@@ -44,9 +44,15 @@ class GetApplicationRelease(
             val newSemVer = newVersion.split(".").map { it.toInt() }
             val oldSemVer = oldVersion.split(".").map { it.toInt() }
 
-            oldSemVer.mapIndexed { index, i ->
-                if (newSemVer[index] > i) {
-                    return true
+            // 逐段比较语义化版本：短的一方用 0 补齐，避免段数不一致时数组越界，
+            // 也不会漏判「4.6 → 4.6.1」这类只在末段新增的情况。
+            val maxSegments = maxOf(newSemVer.size, oldSemVer.size)
+            for (index in 0 until maxSegments) {
+                val newSegment = newSemVer.getOrElse(index) { 0 }
+                val oldSegment = oldSemVer.getOrElse(index) { 0 }
+                when {
+                    newSegment > oldSegment -> return true
+                    newSegment < oldSegment -> return false
                 }
             }
 

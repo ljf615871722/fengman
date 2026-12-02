@@ -139,6 +139,9 @@ class LibraryViewModel(
 
     private val dialog = MutableStateFlow<Dialog?>(null)
 
+    // 单组排序覆盖：虚拟分组按组 key 记住用户为该组选的排序方式（仅内存，不写数据库）。
+    private val groupSortOverrides = MutableStateFlow<Map<String, LibrarySort>>(emptyMap())
+
     private val activeCategoryIndex = MutableStateFlow(libraryPreferences.lastUsedCategory.get())
 
     // 新增：隐藏分类集合。低频偏好用 MutableStateFlow 缓存，setter 同步更新，
@@ -256,10 +259,18 @@ class LibraryViewModel(
         combine(
             groupingMode,
             collapsedGroupKeys,
-            libraryPreferences.hopperPosition.changes(),
+            // 6 路输入打包：排序覆盖与 hopper 位置合成 Pair，仍走 ::Triple。
+            combine(groupSortOverrides, libraryPreferences.hopperPosition.changes()) { overrides, hopper ->
+                overrides to hopper
+            },
             ::Triple,
         ),
-    ) { library, (searchQuery, selection, dialog), (activeCategoryIndex, display, hasActiveFilters), (mode, collapsed, hopperPosition) ->
+    ) { library, searchState, indexState, groupingState ->
+        // lambda 参数不支持嵌套解构，解构移到函数体内用 val 完成。
+        val (searchQuery, selection, dialog) = searchState
+        val (activeCategoryIndex, display, hasActiveFilters) = indexState
+        val (mode, collapsed, sortAndHopper) = groupingState
+        val (overrides, hopperPosition) = sortAndHopper
         State(
             isLoading = library == null,
             searchQuery = searchQuery,
@@ -276,6 +287,7 @@ class LibraryViewModel(
             displayedGroups = library?.groups.orEmpty(),
             collapsedGroups = collapsed,
             hopperPosition = hopperPosition,
+            groupSortOverrides = overrides,
         )
     }
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
@@ -540,12 +552,7 @@ class LibraryViewModel(
         val state = state.value
         val ids = state.getIdsForGroup(group)
         if (ids.isEmpty()) return emptyList()
-        // CATEGORY 维度分组 key 形如 "category:<id>"，沿用该分类自身排序；
-        // 动态维度回退全局排序偏好。
-        val categoryId = group.key.removePrefix("category:").toLongOrNull()
-            .takeIf { group.key.startsWith("category:") }
-        val category = categoryId?.let { id -> state.libraryData.categories.find { it.id == id } }
-        val sort = category?.sort ?: libraryPreferences.sortingMode.get()
+        val sort = currentGroupSort(group.key)
         val sortedIds = sortedIdsForGroup(group, ids, sort, state.libraryData)
         return sortedIds.mapNotNull { state.libraryData.favoritesById[it] }
     }
@@ -1132,6 +1139,32 @@ class LibraryViewModel(
     private fun groupSort(category: Category?): LibrarySort =
         category?.sort ?: libraryPreferences.sortingMode.get()
 
+    // ---- 单组排序（虚拟分组专用，覆盖只存内存，不写数据库） ----
+
+    /** 取某分组当前生效的排序：用户为该组选过的覆盖优先，其次分类自身排序，最后全局偏好。 */
+    fun currentGroupSort(key: String): LibrarySort {
+        state.value.groupSortOverrides[key]?.let { return it }
+        val categoryId = key.removePrefix("category:").toLongOrNull()
+            .takeIf { key.startsWith("category:") }
+        val category = categoryId?.let { id -> state.value.libraryData.categories.find { it.id == id } }
+        return groupSort(category)
+    }
+
+    /** 打开某分组的排序对话框。 */
+    fun openSortGroupDialog(key: String) {
+        val group = state.value.displayedGroups.firstOrNull { it.key == key } ?: return
+        dialog.update { Dialog.SortGroup(key, group.label) }
+    }
+
+    /** 为某分组设置排序（内存覆盖 + 清该组缓存触发立即重排），随后关闭对话框。 */
+    fun setGroupSort(key: String, mode: LibrarySort.Type, direction: LibrarySort.Direction) {
+        groupSortOverrides.update { current ->
+            current + (key to LibrarySort(mode, direction))
+        }
+        refreshGroup(key)
+        closeDialog()
+    }
+
     fun openChangeCategoryDialog() {
         viewModelScope.launch {
             // Create a copy of selected manga
@@ -1172,6 +1205,9 @@ class LibraryViewModel(
         ) : Dialog
 
         data class DeleteManga(val manga: List<Manga>) : Dialog
+
+        /** 单组排序对话框：key 定位分组，label 用于标题展示。 */
+        data class SortGroup(val key: String, val label: String) : Dialog
     }
 
     @Immutable
@@ -1221,6 +1257,8 @@ class LibraryViewModel(
         val displayedGroups: List<LibraryGroup> = emptyList(),
         val collapsedGroups: Set<String> = emptySet(),
         val hopperPosition: DomainHopperPosition = DomainHopperPosition.RIGHT,
+        // 单组排序覆盖（仅内存）：按分组 key 记录用户为该组选的排序，未覆盖组沿用分类/全局排序。
+        val groupSortOverrides: Map<String, LibrarySort> = emptyMap(),
         private val activeCategoryIndex: Int = 0,
         private val groupedFavorites: Map<Category, List</* LibraryItem */ Long>> = emptyMap(),
     ) {

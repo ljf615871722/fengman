@@ -520,9 +520,9 @@ class ReaderActivity : BaseActivity() {
             },
             onClickSettings = viewModel::openSettingsDialog,
 
-            // V4.4: 启用阅读页悬浮快调（回调仅做通知；偏好写入由 ReaderQuickSettings 内部完成，
-            // Window/inset 生效继续走本类已有的订阅）
-            showQuickSettings = true,
+            // 悬浮快调入口已移除：亮度在正规阅读设置的「滤镜」页，背景主题/全屏在「常规」页，
+            // 上一章/下一章走阅读器既有的章节导航器，无需再在页面边缘放悬浮按钮。
+            showQuickSettings = false,
             onBrightnessChange = {},
             onToggleFullscreen = {},
             onThemeChange = {},
