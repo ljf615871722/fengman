@@ -8,7 +8,6 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import eu.kanade.domain.source.interactor.GetRemoteManga
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.source.model.FilterList
 import kotlinx.coroutines.CancellationException
@@ -30,7 +29,9 @@ import logcat.logcat
 import mihon.domain.upcoming.interactor.GetUpcomingManga
 import tachiyomi.core.common.util.lang.SubscriberGate
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.interactor.GetRemoteManga
 import tachiyomi.domain.source.service.SourceManager
+import kotlinx.coroutines.plus
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -83,8 +84,8 @@ class FeedViewModel(
                                     placeholdersEnabled = false,
                                 )
                                 when (val result = paging.load(params)) {
-                                    is PagingSource.LoadResult.Page -> result.data
-                                    is PagingSource.LoadResult.Error -> throw result.throwable
+                                    is PagingSource.LoadResult.Page<*, Manga> -> result.data
+                                    is PagingSource.LoadResult.Error<*, Manga> -> throw result.throwable
                                     else -> emptyList()
                                 }
                             }

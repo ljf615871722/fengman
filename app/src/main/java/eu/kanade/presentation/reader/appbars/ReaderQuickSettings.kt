@@ -14,7 +14,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,10 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import mihon.app.di.appGraph
-import mihon.icons.materialsymbols.rounded.Close
-import mihon.icons.materialsymbols.rounded.Settings
+import mihon.icons.materialsymbols.MaterialSymbols
+import tachiyomi.presentation.core.components.material.Slider
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.util.collectAsState
 
@@ -51,7 +51,8 @@ fun ReaderQuickSettings(
     enabledNext: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val readerPreferences = remember { appGraph.readerPreferences }
+    val context = LocalContext.current
+    val readerPreferences = remember { context.appGraph.readerPreferences }
     val customBrightness by readerPreferences.customBrightness.collectAsState()
     val brightnessValue by readerPreferences.customBrightnessValue.collectAsState()
     val readerTheme by readerPreferences.readerTheme.collectAsState()
@@ -65,7 +66,7 @@ fun ReaderQuickSettings(
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Icon(imageVector = Settings, contentDescription = "阅读快调")
+        Icon(imageVector = MaterialSymbols.Rounded.Settings, contentDescription = "阅读快调")
     }
 
     if (showPanel) {
@@ -85,7 +86,7 @@ fun ReaderQuickSettings(
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(onClick = { showPanel = false }) {
                         Icon(
-                            imageVector = Close,
+                            imageVector = MaterialSymbols.Rounded.Close,
                             contentDescription = "关闭快调面板",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -108,7 +109,7 @@ fun ReaderQuickSettings(
                     valueRange = -75..100,
                     steps = 0,
                 )
-                if (!customBrightness) {
+                if (customBrightness.not()) {
                     Text(
                         text = "当前为系统亮度，拖动滑条将启用自定义亮度",
                         style = MaterialTheme.typography.bodySmall,

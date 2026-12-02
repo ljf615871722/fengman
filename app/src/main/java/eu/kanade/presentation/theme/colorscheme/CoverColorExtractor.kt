@@ -43,7 +43,7 @@ object CoverColorExtractor {
             val r = (average shr 16) and 0xFF
             val g = (average shr 8) and 0xFF
             val b = average and 0xFF
-            Color.rgb(r, g, b)
+            Color((0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b)
         } catch (e: Throwable) {
             null
         }

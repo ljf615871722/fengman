@@ -194,7 +194,7 @@ fun HopperJumpSheet(
                                 contentDescription = "$label，第 ${index + 1} 组，${if (selected) "当前分组" else "点击跳转"}"
                                 role = Role.Button
                                 this.selected = selected
-                            },
+                            }
                             .padding(horizontal = 12.dp, vertical = 14.dp),
                     ) {
                         Text(

@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
+import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
 
 /**
  * 新增：更新列表按来源分组时，每个分组头部的数据模型。
@@ -52,9 +54,9 @@ internal fun UpdateGroupHeaderRow(
     ) {
         Icon(
             imageVector = if (group.collapsed) {
-                MaterialSymbols.Rounded.KeyboardArrowRight
+                KeyboardArrowRight
             } else {
-                MaterialSymbols.Rounded.KeyboardArrowDown
+                KeyboardArrowDown
             },
             contentDescription = label,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
