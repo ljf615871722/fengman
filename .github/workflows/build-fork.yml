@@ -1,8 +1,11 @@
 name: Build fork APK
 
 # Personal-use fork build. Runs on every push to main and on manual dispatch.
-# No signing secrets are needed: the release build uses the debug keystore
-# (see app/build.gradle.kts), so the APK installs fine for personal use.
+# Uses a FIXED signing certificate (.github/fengman-release.p12) copied into
+# the runner's debug keystore before building, so every APK carries the same
+# signature and can be installed as an update over the previous one.
+# DO NOT change or remove this certificate after release: Android requires
+# identical signatures for in-place upgrades, or the install will be rejected.
 # This is separate from the upstream "Build & Test" workflow, which runs
 # spotless/tests and needs a GRADLE_ENCRYPTION_KEY secret this fork does not have.
 #
@@ -66,6 +69,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+
+      # Fixed signing: replace the runner's freshly generated debug keystore
+      # with our committed PKCS12 certificate so release APKs are signed
+      # identically on every run (required for in-place upgrades).
+      # app/build.gradle.kts uses debug.signingConfig for both debug and release.
+      - name: Install fixed signing certificate
+        run: |
+          mkdir -p ~/.android
+          cp .github/fengman-release.p12 ~/.android/debug.keystore
 
       # Step 1: debug first -- no R8/minify, so this is the fast compile
       # check and a usable fallback APK if the release step is slow/fails.

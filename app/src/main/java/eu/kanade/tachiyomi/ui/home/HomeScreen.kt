@@ -25,10 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.RssFeed
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Badge
@@ -72,6 +74,7 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.ui.browse.BrowseTab
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
+import eu.kanade.tachiyomi.ui.feed.FeedTab
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
@@ -107,6 +110,7 @@ object HomeScreen : Screen() {
         UpdatesTab,
         HistoryTab,
         BrowseTab,
+        FeedTab,   // V4.4：置顶源最新更新 + 待更新预览
         MoreTab,
     )
 
@@ -295,6 +299,7 @@ object HomeScreen : Screen() {
                                 }
                                 BrowseTab
                             }
+                            Tab.Feed -> FeedTab   // V4.4：Feed tab
                             is Tab.More -> MoreTab
                         }
 
@@ -405,6 +410,7 @@ object HomeScreen : Screen() {
         UpdatesTab -> if (selected) Icons.Filled.Notifications else Icons.Outlined.NotificationsNone
         HistoryTab -> if (selected) Icons.Filled.History else Icons.Outlined.History
         BrowseTab -> if (selected) Icons.Filled.TravelExplore else Icons.Outlined.TravelExplore
+        FeedTab -> if (selected) Icons.Filled.RssFeed else Icons.Outlined.RssFeed
         MoreTab -> Icons.Filled.MoreHoriz
         else -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
     }
@@ -553,6 +559,7 @@ object HomeScreen : Screen() {
         data object Updates : Tab
         data object History : Tab
         data class Browse(val toExtensions: Boolean = false) : Tab
+        data object Feed : Tab
         data class More(val toDownloads: Boolean) : Tab
     }
 }

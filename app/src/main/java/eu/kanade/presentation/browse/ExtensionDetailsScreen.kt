@@ -252,7 +252,7 @@ private fun DetailsHeader(
 
             Text(
                 text = extension.name,
-                // 墨卷：扩展详情主标题用 titleLarge（宋体族）
+                // 枫漫 V4：扩展详情主标题改用 titleLarge（22sp SemiBold），替换 headlineSmall
                 style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center,
             )
@@ -288,7 +288,7 @@ private fun DetailsHeader(
             }
         }
 
-        // 墨卷：信息区为 surfaceContainerLow 平铺卡 + 发丝线描边，方角
+        // 枫漫 V4：信息区改为 surfaceContainerLow 平铺卡 + 淡描边 + 大圆角
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -372,8 +372,7 @@ private fun DetailsHeader(
             },
         )
 
-        // 墨卷：页面末尾发丝线收束
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        HorizontalDivider()
     }
 }
 
@@ -409,7 +408,7 @@ private fun InfoText(
             text = secondaryText + if (onClick != null) " ⓘ" else "",
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall,
-            // 墨卷：次要文字用 onSurfaceVariant 派生色
+            // 枫漫 V4：次要文字改用 onSurfaceVariant 派生色（原为 onSurface.copy(alpha = 0.5f)）
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -417,12 +416,10 @@ private fun InfoText(
 
 @Composable
 private fun InfoDivider() {
-    // 墨卷：信息区间隔用发丝线
     VerticalDivider(
         modifier = Modifier
             .padding(horizontal = MaterialTheme.padding.small)
             .height(24.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
     )
 }
 

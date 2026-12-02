@@ -1,9 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 方向 B「分镜窗格」背景：深紫渐变。 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient
-        android:type="linear"
-        android:angle="315"
-        android:startColor="#FF31274F"
-        android:endColor="#FF62468F" />
-</shape>
+<!-- 启动图标背景层：纯紫色 #290349，与 H 图标底色一致，保证任意桌面遮罩形状下都是紫色。 -->
+<color xmlns:android="http://schemas.android.com/apk/res/android" android:color="#FF290349" />

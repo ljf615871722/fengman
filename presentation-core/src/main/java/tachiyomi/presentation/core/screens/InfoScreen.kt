@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
@@ -37,7 +35,8 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 
 /**
- * 墨卷通用信息页：发丝线分隔头图 + 方角图标徽标 + 扁平底部按钮。
+ * 枫漫 V4.1 通用信息页：渐变品牌头 + 圆形图标徽标 + 扁平底部按钮。
+ * 替代原 Mihon 的裸 Icon + headlineLarge + Hairline 分隔线。
  * 公开签名保持不变，CrashScreen / DebugInfoScreen / SettingsAdvancedScreen 等调用方零改动。
  */
 @Composable
@@ -65,11 +64,6 @@ fun InfoScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
             ) {
-                // 墨卷：底部工具栏与内容之间以发丝线分隔
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(bottom = MaterialTheme.padding.small),
-                )
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = canAccept,
@@ -97,7 +91,7 @@ fun InfoScreen(
                 .fillMaxWidth()
                 .padding(paddingValues),
         ) {
-            // 墨卷：克制墨色头图，标题与徽标走全局宋体/方角令牌。
+            // 枫漫品牌化头图。
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -116,11 +110,9 @@ fun InfoScreen(
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // 墨卷：方角徽标 + 发丝线描边，替代圆形徽标
                 Surface(
-                    shape = MaterialTheme.shapes.large,
+                    shape = CircleShape,
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     modifier = Modifier.size(72.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -135,7 +127,7 @@ fun InfoScreen(
                 Text(
                     text = headingText,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = MaterialTheme.padding.medium),
                 )
                 Text(
@@ -143,11 +135,6 @@ fun InfoScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = MaterialTheme.padding.extraSmall),
-                )
-                // 墨卷：头图与正文之间发丝线分隔
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(top = MaterialTheme.padding.medium),
                 )
             }
 

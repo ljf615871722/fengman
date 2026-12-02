@@ -215,17 +215,9 @@ class WebtoonPageHolder(
     }
 
     private fun process(imageSource: BufferedSource): BufferedSource {
-        // V4.4: 横幅宽图自动适配竖屏；isWideImage 用 peek 不消费流
-        if (viewer.config.autoAdaptWidePagesToPortrait && ImageUtil.isWideImage(imageSource)) {
-            if (viewer.config.widePageFitMode == 0) {
-                // 整页旋转 90° 填满竖屏，直接返回避免二次加工
-                return ImageUtil.rotateImage(imageSource, 90f)
-            }
-            // 拆半：Webtoon 无 InsertPage 机制，沿用原 splitAndMerge 保留两半内容
-            val side = if (viewer.config.dualPageInvert) ImageUtil.Side.LEFT else ImageUtil.Side.RIGHT
-            return ImageUtil.splitAndMerge(imageSource, side)
-        }
-
+        // V4.4 修复：条漫（Webtoon）不再对横幅宽图自动旋转 90°。
+        // 条漫本就竖向滚动，强行转 90° 会让人物躺倒、对话框竖立，且方向写死 +90° 无法覆盖所有图；
+        // 横幅适配仅对页漫（Pager）生效，偏好 autoAdaptWidePagesToPortrait 保留但条漫不消费。
         if (viewer.config.dualPageRotateToFit) {
             return rotateDualPage(imageSource)
         }

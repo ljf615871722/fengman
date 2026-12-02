@@ -30,7 +30,10 @@ import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.components.LibraryContent
+import eu.kanade.presentation.library.components.LibraryDynamicContent
 import eu.kanade.presentation.library.components.LibraryToolbar
+import eu.kanade.presentation.library.components.HopperPosition
+
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.more.onboarding.GETTING_STARTED_URL
 import eu.kanade.presentation.util.Tab
@@ -53,6 +56,7 @@ import mihon.icons.materialsymbols.automirroredrounded.Help
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -117,6 +121,8 @@ data object LibraryTab : Tab {
                     hasActiveFilters = state.hasActiveFilters,
                     selectedCount = state.selection.size,
                     title = title,
+                    groupingMode = state.groupingMode,
+                    onGroupingModeSelected = viewModel::setGroupingMode,
                     onClickUnselectAll = viewModel::clearSelection,
                     onClickSelectAll = viewModel::selectAll,
                     onClickInvertSelection = viewModel::invertSelection,
@@ -178,6 +184,60 @@ data object LibraryTab : Tab {
                     )
                 }
                 else -> {
+                    // 动态分组视图：所有分组一个长列表 + 折叠 header + hopper。
+                    // 原 LibraryContent 分支保留，仅在「所有分类一个长列表」开启时切换。
+                    if (state.displayedGroups.isNotEmpty() &&
+                        settingsViewModel.libraryPreferences.showAllCategoriesInOneList.get()
+                    ) {
+                        val position = when (state.hopperPosition) {
+                            LibraryPreferences.HopperPosition.LEFT -> HopperPosition.LEFT
+                            LibraryPreferences.HopperPosition.CENTER -> HopperPosition.CENTER
+                            LibraryPreferences.HopperPosition.RIGHT -> HopperPosition.RIGHT
+                        }
+                        LibraryDynamicContent(
+                            groups = state.displayedGroups,
+                            collapsedGroups = state.collapsedGroups,
+                            searchQuery = state.searchQuery,
+                            selection = state.selection,
+                            contentPadding = contentPadding,
+                            currentGroupIndex = state.coercedActiveCategoryIndex,
+                            hopperPosition = position,
+                            onToggleGroupCollapsed = viewModel::toggleGroupCollapsed,
+                            onSortGroup = { key -> viewModel.refreshGroup(key) },
+                            onRefreshGroup = { key -> viewModel.refreshGroup(key) },
+                            onRefresh = { onClickRefresh(state.activeCategory) },
+                            onCurrentGroupIndexChanged = viewModel::updateActiveCategoryIndex,
+                            onOpenHopperSettings = { viewModel.showSettingsDialog() },
+                            onClickManga = { navigator.push(MangaScreen(it)) },
+                            onContinueReadingClicked = { it: LibraryManga ->
+                                scope.launch {
+                                    val chapter = viewModel.getNextUnreadChapter(it.manga)
+                                    if (chapter != null) {
+                                        context.startActivity(
+                                            ReaderActivity.newIntent(context, chapter.mangaId, chapter.id),
+                                        )
+                                    } else {
+                                        snackbarHostState.showSnackbar(context.stringResource(MR.strings.no_next_chapter))
+                                    }
+                                }
+                                Unit
+                            }.takeIf { state.showMangaContinueButton },
+                            onToggleSelection = { _: LibraryGroup, manga ->
+                                state.activeCategory?.let { viewModel.toggleSelection(it, manga) }
+                            },
+                            onToggleRangeSelection = { _: LibraryGroup, manga ->
+                                state.activeCategory?.let {
+                                    viewModel.toggleRangeSelection(it, manga)
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                            },
+                            onGlobalSearchClicked = {
+                                navigator.push(GlobalSearchScreen(viewModel.state.value.searchQuery ?: ""))
+                            },
+                            getItemsForGroup = { group -> viewModel.getItemsForGroup(group) },
+                            getItemCountForGroup = { group -> state.getItemCountForGroup(group) },
+                        )
+                    } else {
                     LibraryContent(
                         categories = state.displayedCategories,
                         searchQuery = state.searchQuery,
@@ -215,6 +275,7 @@ data object LibraryTab : Tab {
                         getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
                         getItemsForCategory = { viewModel.getItemsForCategory(it) },
                     )
+                    }
                 }
             }
         }

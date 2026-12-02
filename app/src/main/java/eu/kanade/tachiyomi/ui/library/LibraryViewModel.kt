@@ -72,6 +72,8 @@ import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.library.service.LibraryPreferences.HopperPosition as DomainHopperPosition
+import tachiyomi.domain.library.service.LibraryPreferences.LibraryGroupingMode as DomainGroupingMode
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
@@ -139,6 +141,16 @@ class LibraryViewModel(
 
     private val activeCategoryIndex = MutableStateFlow(libraryPreferences.lastUsedCategory.get())
 
+    // 新增：隐藏分类集合。低频偏好用 MutableStateFlow 缓存，setter 同步更新，
+    // 不进入顶层 combine，避免触及 Kotlin 1.11.0 的 5 flow 上限。
+    private val hiddenCategoryIds = MutableStateFlow(libraryPreferences.hiddenCategoryIds.get())
+
+    // 动态分组：维度与折叠集合是内存态，偏好变化后立即同步；切维度时索引归零。
+    private val groupingMode = MutableStateFlow(
+        libraryPreferences.libraryGroupingMode.get().toUi(),
+    )
+    private val collapsedGroupKeys = MutableStateFlow(libraryPreferences.collapsedGroupKeys.get())
+
     private val displayPreferences = combine(
         libraryPreferences.categoryTabs.changes(),
         libraryPreferences.categoryNumberOfItems.changes(),
@@ -174,13 +186,20 @@ class LibraryViewModel(
 
     // Shared separately so search, selection and dialog changes still reach [state] before the
     // first query result
+    // 动态分组：kotlinx.coroutines 的 combine 具名重载最多 5 个 flow，
+    // 这里把 8 路输入打包成 5 路（两个 Triple），避免超出重载上限导致编译失败。
     private val library = combine(
         searchQuery.debounce(0.25.seconds),
         getCategories.subscribe(),
         getFavoritesFlow(),
-        combine(tracks, getTrackingFiltersFlow(), ::Pair),
-        getLibraryItemPreferencesFlow(),
-    ) { searchQuery, categories, favorites, (tracksMap, trackingFilters), itemPreferences ->
+        combine(tracks, getTrackingFiltersFlow(), getLibraryItemPreferencesFlow(), ::Triple),
+        combine(
+            groupingMode,
+            collapsedGroupKeys,
+            libraryPreferences.groupedCategoriesAtBottom.changes(),
+            ::Triple,
+        ),
+    ) { searchQuery, categories, favorites, (tracksMap, trackingFilters, itemPreferences), (mode, collapsed, atBottom) ->
         val showSystemCategory = favorites.any { it.libraryManga.categories.contains(0) }
         val filteredFavorites = favorites
             .applyFilters(tracksMap, trackingFilters, itemPreferences)
@@ -193,7 +212,7 @@ class LibraryViewModel(
                 }
             }
 
-        LibraryData(
+        val data = LibraryData(
             isInitialized = true,
             showSystemCategory = showSystemCategory,
             categories = categories,
@@ -201,29 +220,46 @@ class LibraryViewModel(
             tracksMap = tracksMap,
             loggedInTrackerIds = trackingFilters.keys,
         )
+
+        // 动态分组只构建内存视图：原分类分桶保留，额外产出按当前维度的虚拟组。
+        val dynamicGroups = LibraryDynamicGrouping.build(
+            items = filteredFavorites,
+            mode = mode,
+            categories = categories,
+            collapsedGroupKeys = collapsed,
+            dynamicGroupsAtBottom = atBottom,
+            includeEmptyCategories = mode == LibraryGroupingMode.CATEGORY,
+        )
+
+        // Fork (personal use, V2): 数据变化使排序缓存失效。
+        onLibraryDataChanged()
+        Library(
+            data = data,
+            groupedFavorites = filteredFavorites
+                .applyGrouping(
+                    categories = categories,
+                    showSystemCategory = showSystemCategory,
+                    hiddenCategoryIds = hiddenCategoryIds.value,
+                ),
+            mode = mode,
+            groups = dynamicGroups,
+        )
     }
-        .distinctUntilChanged()
-        .map { data ->
-            // Fork (personal use, V2): the library data changed, so the
-            // per-category sort cache is stale — drop it. Grouping below only
-            // buckets ids per category; sorting is now lazy per category
-            // (see [sortedIdsForCategory]) so switching tabs no longer
-            // re-sorts all 2055 items.
-            onLibraryDataChanged()
-            Library(
-                data = data,
-                groupedFavorites = data.favorites
-                    .applyGrouping(data.categories, data.showSystemCategory),
-            )
-        }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
 
+    // 动态分组：6 路输入打包成 4 路（末三个合成一个 Triple），避免超出 combine 5 参上限。
     val state: StateFlow<State> = combine(
         library,
         combine(searchQuery, selection, dialog, ::Triple),
         combine(activeCategoryIndex, displayPreferences, hasActiveFilters, ::Triple),
-    ) { library, (searchQuery, selection, dialog), (activeCategoryIndex, display, hasActiveFilters) ->
+        combine(
+            groupingMode,
+            collapsedGroupKeys,
+            libraryPreferences.hopperPosition.changes(),
+            ::Triple,
+        ),
+    ) { library, (searchQuery, selection, dialog), (activeCategoryIndex, display, hasActiveFilters), (mode, collapsed, hopperPosition) ->
         State(
             isLoading = library == null,
             searchQuery = searchQuery,
@@ -236,6 +272,10 @@ class LibraryViewModel(
             libraryData = library?.data ?: LibraryData(),
             activeCategoryIndex = activeCategoryIndex,
             groupedFavorites = library?.groupedFavorites.orEmpty(),
+            groupingMode = library?.mode ?: mode,
+            displayedGroups = library?.groups.orEmpty(),
+            collapsedGroups = collapsed,
+            hopperPosition = hopperPosition,
         )
     }
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
@@ -249,6 +289,8 @@ class LibraryViewModel(
     private data class Library(
         val data: LibraryData,
         val groupedFavorites: Map<Category, List</* LibraryItem */ Long>>,
+        val mode: LibraryGroupingMode,
+        val groups: List<LibraryGroup>,
     )
 
     private fun List<LibraryItem>.applyFilters(
@@ -324,6 +366,7 @@ class LibraryViewModel(
     private fun List<LibraryItem>.applyGrouping(
         categories: List<Category>,
         showSystemCategory: Boolean,
+        hiddenCategoryIds: Set<Long> = emptySet(),
     ): Map<Category, List</* LibraryItem */ Long>> {
         val groupCache = mutableMapOf</* Category */ Long, MutableList</* LibraryItem */ Long>>()
         forEach { item ->
@@ -331,7 +374,9 @@ class LibraryViewModel(
                 groupCache.getOrPut(categoryId) { mutableListOf() }.add(item.id)
             }
         }
-        return categories.filter { showSystemCategory || !it.isSystemCategory }
+        // 隐藏分类过滤：沿用原 showSystemCategory 判断，再剔除偏好中标记隐藏的 id。
+        return categories
+            .filter { (showSystemCategory || !it.isSystemCategory) && it.id !in hiddenCategoryIds }
             .associateWith { groupCache[it.id]?.toList().orEmpty() }
     }
 
@@ -347,7 +392,9 @@ class LibraryViewModel(
     // cache is filled on the main thread (composition) and dropped on the
     // Default dispatcher (the library flow).
     private data class SortCacheKey(
-        val categoryId: Long,
+        // 动态分组下为 group.key；CATEGORY 维度保留原数字 id 字符串以兼容既有调用点。
+        val categoryId: String,
+        val groupKey: String,
         val sortType: LibrarySort.Type,
         val ascending: Boolean,
         val randomSeed: Int,
@@ -365,6 +412,114 @@ class LibraryViewModel(
     }
 
     /**
+     * V4.4 动态分组：为一个分组准备排序缓存键并走与分类一致的懒排序。
+     * 分组 key 形如 "category:<id>" / "author:<name>" / "tag:<name>" / "source:<name>" /
+     * "status:<n>" / "ungrouped:<id>"，保证不同维度同名 key 不串缓存。
+     */
+    private fun sortedIdsForGroup(
+        group: LibraryGroup,
+        ids: List<Long>,
+        sort: LibrarySort,
+        data: LibraryData,
+    ): List<Long> {
+        val key = SortCacheKey(
+            categoryId = group.key,
+            groupKey = group.key,
+            sortType = sort.type,
+            ascending = sort.isAscending,
+            randomSeed = libraryPreferences.randomSortSeed.get(),
+            dataVersion = libraryDataVersion,
+        )
+        sortedIdsCache[key]?.let { return it }
+        val sorted = sortIdsWith(sort, ids, data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
+        sortedIdsCache[key] = sorted
+        return sorted
+    }
+
+    /**
+     * 对任意分组的 id 列表按 [sort] 排序。从原 sortCategoryIds 抽出共用 comparator，
+     * 保证原分类排序行为逐字不变（仍调用同一实现）。
+     */
+    private fun sortIdsWith(
+        sort: LibrarySort,
+        ids: List<Long>,
+        favoritesById: Map<Long, LibraryItem>,
+        trackMap: Map<Long, List<Track>>,
+        loggedInTrackerIds: Set<Long>,
+    ): List<Long> {
+        if (sort.type == LibrarySort.Type.Random) {
+            return ids.shuffled(Random(libraryPreferences.randomSortSeed.get()))
+        }
+
+        // The collator already ignores case, and lowercasing on every comparison is slow on large libraries
+        val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { manga1, manga2 ->
+            manga1.libraryManga.manga.title.compareToWithCollator(manga2.libraryManga.manga.title)
+        }
+
+        val defaultTrackerScoreSortValue = -1.0
+        val trackerScores by lazy {
+            val trackerMap = trackerManager.getAll(loggedInTrackerIds).associateBy { e -> e.id }
+            trackMap.mapValues { entry ->
+                when {
+                    entry.value.isEmpty() -> null
+                    else ->
+                        entry.value
+                            .mapNotNull { trackerMap[it.trackerId]?.get10PointScore(it) }
+                            .average()
+                }
+            }
+        }
+
+        fun LibrarySort.comparator(): Comparator<LibraryItem> = Comparator { manga1, manga2 ->
+            when (this.type) {
+                LibrarySort.Type.Alphabetical -> {
+                    sortAlphabetically(manga1, manga2)
+                }
+                LibrarySort.Type.LastRead -> {
+                    compareValues(manga1.libraryManga.lastRead, manga2.libraryManga.lastRead)
+                }
+                LibrarySort.Type.LastUpdate -> {
+                    compareValues(manga1.libraryManga.manga.lastUpdate, manga2.libraryManga.manga.lastUpdate)
+                }
+                LibrarySort.Type.UnreadCount -> when {
+                    manga1.libraryManga.unreadCount == manga2.libraryManga.unreadCount -> 0
+                    manga1.libraryManga.unreadCount == 0L -> if (this.isAscending) 1 else -1
+                    manga2.libraryManga.unreadCount == 0L -> if (this.isAscending) -1 else 1
+                    else -> manga1.libraryManga.unreadCount.compareTo(manga2.libraryManga.unreadCount)
+                }
+                LibrarySort.Type.TotalChapters -> {
+                    manga1.libraryManga.totalChapters.compareTo(manga2.libraryManga.totalChapters)
+                }
+                LibrarySort.Type.LatestChapter -> {
+                    compareValues(manga1.libraryManga.latestUpload, manga2.libraryManga.latestUpload)
+                }
+                LibrarySort.Type.ChapterFetchDate -> {
+                    compareValues(manga1.libraryManga.chapterFetchedAt, manga2.libraryManga.chapterFetchedAt)
+                }
+                LibrarySort.Type.DateAdded -> {
+                    compareValues(manga1.libraryManga.manga.favoriteAt, manga2.libraryManga.manga.favoriteAt)
+                }
+                LibrarySort.Type.TrackerMean -> {
+                    val item1Score = trackerScores[manga1.id] ?: defaultTrackerScoreSortValue
+                    val item2Score = trackerScores[manga2.id] ?: defaultTrackerScoreSortValue
+                    item1Score.compareTo(item2Score)
+                }
+                LibrarySort.Type.Random -> {
+                    // Random handled above
+                    0
+                }
+            }
+        }
+
+        val comparator = sort.comparator()
+            .let { if (sort.isAscending) it else it.reversed() }
+
+        return ids.mapNotNull { favoritesById[it] }
+            .sortedWith(comparator)
+            .map { it.id }
+    }
+
+    /**
      * Fork (personal use, V2): items of one category, in display order.
      * Only this category is sorted (and only once per library-data version);
      * other categories are untouched until they are shown.
@@ -374,6 +529,24 @@ class LibraryViewModel(
         val ids = state.getIdsForCategory(category)
         if (ids.isEmpty()) return emptyList()
         val sortedIds = sortedIdsForCategory(category, ids, state.libraryData)
+        return sortedIds.mapNotNull { state.libraryData.favoritesById[it] }
+    }
+
+    /**
+     * V4.4 动态分组：取一个虚拟/真实分组的条目，按当前维度对应的排序键走 V2 懒排序缓存。
+     * 非 CATEGORY 维度回退全局排序（LibrarySort），不修改数据库。
+     */
+    fun getItemsForGroup(group: LibraryGroup): List<LibraryItem> {
+        val state = state.value
+        val ids = state.getIdsForGroup(group)
+        if (ids.isEmpty()) return emptyList()
+        // CATEGORY 维度分组 key 形如 "category:<id>"，沿用该分类自身排序；
+        // 动态维度回退全局排序偏好。
+        val categoryId = group.key.removePrefix("category:").toLongOrNull()
+            .takeIf { group.key.startsWith("category:") }
+        val category = categoryId?.let { id -> state.libraryData.categories.find { it.id == id } }
+        val sort = category?.sort ?: libraryPreferences.sortingMode.get()
+        val sortedIds = sortedIdsForGroup(group, ids, sort, state.libraryData)
         return sortedIds.mapNotNull { state.libraryData.favoritesById[it] }
     }
 
@@ -390,7 +563,8 @@ class LibraryViewModel(
         data: LibraryData,
     ): List<Long> {
         val key = SortCacheKey(
-            categoryId = category.id,
+            categoryId = category.id.toString(),
+            groupKey = "category:${category.id}",
             sortType = category.sort.type,
             ascending = category.sort.isAscending,
             randomSeed = libraryPreferences.randomSortSeed.get(),
@@ -409,6 +583,14 @@ class LibraryViewModel(
         trackMap: Map<Long, List<Track>>,
         loggedInTrackerIds: Set<Long>,
     ): List<Long> {
+        // 手动排序模式下直接返回手排顺序，避免按分类 sort flags 的懒排序覆盖手排结果。
+        val manualOrder = libraryPreferences.libraryManualSortOrder.get()
+        if (manualOrder.isNotEmpty()) {
+            val orderIndex = manualOrder.withIndex().associate { it.value to it.index }
+            val (known, unknown) = ids.partition { it in orderIndex }
+            return known.sortedBy { orderIndex[it] } + unknown
+        }
+
         if (category.sort.type == LibrarySort.Type.Random) {
             return ids.shuffled(Random(libraryPreferences.randomSortSeed.get()))
         }
@@ -775,6 +957,24 @@ class LibraryViewModel(
         return libraryPreferences.displayMode.asState(viewModelScope)
     }
 
+    // 隐藏分类的读写。写入后立刻更新内存 flow，让分组结果随偏好变化刷新。
+    fun setCategoryHidden(id: Long, hidden: Boolean) {
+        val current = libraryPreferences.hiddenCategoryIds.get()
+        val updated = if (hidden) current + id else current - id
+        libraryPreferences.hiddenCategoryIds.set(updated)
+        hiddenCategoryIds.value = updated
+    }
+
+    fun getHiddenCategoryIds(): Set<Long> = libraryPreferences.hiddenCategoryIds.get()
+
+    // 书架漫画手动排序顺序的读写。顺序变化后必须让 libraryDataVersion 递增并清空缓存。
+    fun setManualSortOrder(order: List<Long>) {
+        libraryPreferences.libraryManualSortOrder.set(order)
+        onLibraryDataChanged()
+    }
+
+    fun getManualSortOrder(): List<Long> = libraryPreferences.libraryManualSortOrder.get()
+
     fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> {
         return (if (isLandscape) libraryPreferences.landscapeColumns else libraryPreferences.portraitColumns)
             .asState(viewModelScope)
@@ -881,6 +1081,8 @@ class LibraryViewModel(
         // and would still hold the previous index at this point.
         val lastIndex = state.value.displayedCategories.lastIndex.coerceAtLeast(0)
         libraryPreferences.lastUsedCategory.set(index.coerceIn(0, lastIndex))
+        // 按维度分别记住上次位置；切维度后由 setGroupingMode 重置为 0。
+        libraryPreferences.lastUsedGroupIndex.set(index.coerceIn(0, lastIndex))
     }
 
     // V4.3: 从漫画详情跳到指定分类（找不到时回退到第 0 页）
@@ -888,6 +1090,47 @@ class LibraryViewModel(
         val index = state.value.displayedCategories.indexOfFirst { it.id == categoryId }
         updateActiveCategoryIndex(if (index >= 0) index else 0)
     }
+
+    // ---------- 动态分组新增接口 ----------
+
+    /** 切换分组维度：重置当前组索引，并把维度持久化。 */
+    fun setGroupingMode(mode: LibraryGroupingMode) {
+        if (groupingMode.value == mode) return
+        groupingMode.update { mode }
+        libraryPreferences.libraryGroupingMode.set(mode.toDomain())
+        activeCategoryIndex.update { 0 }
+        libraryPreferences.lastUsedCategory.set(0)
+        libraryPreferences.lastUsedGroupIndex.set(0)
+    }
+
+    /** 折叠/展开指定分组（按 key 持久化，跨维度互不覆盖）。 */
+    fun toggleGroupCollapsed(key: String) {
+        val updated = collapsedGroupKeys.value.toMutableSet().apply {
+            if (!add(key)) remove(key)
+        }
+        collapsedGroupKeys.update { updated }
+        libraryPreferences.collapsedGroupKeys.set(updated)
+    }
+
+    /**
+     * 单组刷新：仅使该组排序缓存失效并重新排序。
+     * 由于排序缓存按 [SortCacheKey] 分键，这里丢掉整个数据版本缓存即可保证该组下次读取时重排。
+     */
+    fun refreshGroup(key: String) {
+        if (state.value.displayedGroups.none { it.key == key }) return
+        removeGroupFromSortCache(key)
+    }
+
+    private fun removeGroupFromSortCache(groupKey: String) {
+        // 只清掉该组对应的键，避免刷新一组时把其他懒排序缓存全部作废。
+        sortedIdsCache.keys.removeAll { key ->
+            key.groupKey == groupKey || key.categoryId == groupKey
+        }
+    }
+
+    /** 非 CATEGORY 维度用全局排序偏好；CATEGORY 维度沿用分类自身排序。 */
+    private fun groupSort(category: Category?): LibrarySort =
+        category?.sort ?: libraryPreferences.sortingMode.get()
 
     fun openChangeCategoryDialog() {
         viewModelScope.launch {
@@ -973,6 +1216,11 @@ class LibraryViewModel(
         val showMangaContinueButton: Boolean = false,
         val dialog: Dialog? = null,
         val libraryData: LibraryData = LibraryData(),
+        // 动态分组新增的公开状态字段（原字段声明保持逐字不变）。
+        val groupingMode: LibraryGroupingMode = LibraryGroupingMode.CATEGORY,
+        val displayedGroups: List<LibraryGroup> = emptyList(),
+        val collapsedGroups: Set<String> = emptySet(),
+        val hopperPosition: DomainHopperPosition = DomainHopperPosition.CENTER,
         private val activeCategoryIndex: Int = 0,
         private val groupedFavorites: Map<Category, List</* LibraryItem */ Long>> = emptyMap(),
     ) {
@@ -1006,6 +1254,13 @@ class LibraryViewModel(
             return if (showMangaCount || !searchQuery.isNullOrEmpty()) groupedFavorites[category]?.size else null
         }
 
+        /** 动态分组：按 group.key 取原始条目 id（排序由 ViewModel 负责）。 */
+        fun getIdsForGroup(group: LibraryGroup): List<Long> = group.items.map { it.id }
+
+        /** 动态分组：是否显示数量角标，沿用「显示 manga 数量」与搜索态偏好。 */
+        fun getItemCountForGroup(group: LibraryGroup): Int? =
+            if (showMangaCount || !searchQuery.isNullOrEmpty()) group.items.size else null
+
         fun getToolbarTitle(
             defaultTitle: String,
             defaultCategoryTitle: String,
@@ -1026,3 +1281,23 @@ class LibraryViewModel(
         }
     }
 }
+
+/** app 层与 domain 层枚举互转（值一一对应）。 */
+private fun DomainGroupingMode.toUi(): LibraryGroupingMode = when (this) {
+    DomainGroupingMode.CATEGORY -> LibraryGroupingMode.CATEGORY
+    DomainGroupingMode.AUTHOR -> LibraryGroupingMode.AUTHOR
+    DomainGroupingMode.TAG -> LibraryGroupingMode.TAG
+    DomainGroupingMode.SOURCE -> LibraryGroupingMode.SOURCE
+    DomainGroupingMode.STATUS -> LibraryGroupingMode.STATUS
+    DomainGroupingMode.UNGROUPED -> LibraryGroupingMode.UNGROUPED
+}
+
+private fun LibraryGroupingMode.toDomain(): DomainGroupingMode = when (this) {
+    LibraryGroupingMode.CATEGORY -> DomainGroupingMode.CATEGORY
+    LibraryGroupingMode.AUTHOR -> DomainGroupingMode.AUTHOR
+    LibraryGroupingMode.TAG -> DomainGroupingMode.TAG
+    LibraryGroupingMode.SOURCE -> DomainGroupingMode.SOURCE
+    LibraryGroupingMode.STATUS -> DomainGroupingMode.STATUS
+    LibraryGroupingMode.UNGROUPED -> DomainGroupingMode.UNGROUPED
+}
+

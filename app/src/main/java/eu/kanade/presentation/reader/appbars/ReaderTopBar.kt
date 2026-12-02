@@ -15,6 +15,7 @@ import mihon.icons.materialsymbols.rounded.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.theme.active
 
 @Composable
 fun ReaderTopBar(
@@ -28,10 +29,10 @@ fun ReaderTopBar(
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    // 墨卷：实色 surface 平铺 + 发丝线描边；标题走宋体令牌；激活书签用朱砂红派生。
+    // 枫漫 V4.1：半透明 surface 底 + 淡描边平铺卡，不再依赖全透明裸栏和重投影。
     // 外层仍由 ReaderAppBars 统一控制显隐与点击区域（pointerInput 不在此处声明）。
-    val readerBarColor = MaterialTheme.colorScheme.surface
-    val activeColor = MaterialTheme.colorScheme.primary
+    val readerBarColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+    val activeColor = MaterialTheme.colorScheme.active
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -40,7 +41,7 @@ fun ReaderTopBar(
         shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
         ),
     ) {
         AppBar(

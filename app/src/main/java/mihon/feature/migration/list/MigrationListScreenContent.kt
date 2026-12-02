@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -189,7 +188,6 @@ fun MigrationListItem(
     latestChapter: Double?,
     onClick: () -> Unit,
 ) {
-    // 墨卷：方角卡片 + 发丝线描边，扁平无投影
     Column(
         modifier = modifier
             .widthIn(max = 150.dp)
@@ -198,7 +196,7 @@ fun MigrationListItem(
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                color = MaterialTheme.colorScheme.outlineVariant,
                 shape = MaterialTheme.shapes.large,
             )
             .clickable(onClick = onClick)
@@ -351,13 +349,10 @@ private fun MigrationListItemAction(
                         contentDescription = null,
                     )
                 }
-                // 墨卷：下拉菜单方角、发丝线描边（继承全局形状令牌）
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = closeMenu,
                     offset = DpOffset(8.dp, (-56).dp),
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(MR.strings.migrationListScreen_searchManuallyActionLabel)) },

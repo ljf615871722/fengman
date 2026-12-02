@@ -18,6 +18,7 @@ import eu.kanade.core.util.addOrRemove
 import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
+import eu.kanade.presentation.updates.UpdateGroupHeader
 import eu.kanade.presentation.updates.UpdatesUiModel
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -162,6 +163,15 @@ class UpdatesViewModel(
         }
         .distinctUntilChanged()
 
+    // 新增：取当前来源的「ID → 名称」表，来源变动时自动刷新；用于更新列表按源分组显示名称。
+    // Stub 源也一并使用（其名称作为兜底），避免分组表漏掉已卸载来源。
+    private val sourceNames: StateFlow<Map<Long, String>> = sourceManager.sources
+        .map { sources -> sources.associate { it.id to it.name } }
+        .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, emptyMap())
+
+    // 新增：折叠状态放在 ViewModel，旋转屏幕后仍然保留。
+    private val collapsedSourceIds = MutableStateFlow(emptySet<Long>())
+
     private val updateItems = combine(
         // needed for SQL filters (unread, started, bookmarked, etc)
         getUpdatesItemPreferenceFlow()
@@ -193,27 +203,39 @@ class UpdatesViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
 
-    val state: StateFlow<State> = combine(
+    // 新增：先在内层把下载状态覆盖到列表项，避免顶层 combine 超过 5 个 flow。
+    private val decoratedItems = combine(
         updateItems,
-        selectedChapterIds,
         queuedDownloadStates.pausedWhileUnsubscribed(),
+    ) { items, downloads ->
+        items?.map { item ->
+            val downloadState = downloads[item.update.chapterId]
+            item.copy(
+                downloadStateProvider = if (downloadState != null) {
+                    { downloadState }
+                } else {
+                    item.downloadStateProvider
+                },
+            )
+        }
+    }
+
+    // 顶层 combine 仍为 5 个 flow（Kotlin 1.11.0 限制）：源名称表与折叠状态先在内层合并为一个 Pair。
+    val state: StateFlow<State> = combine(
+        decoratedItems,
+        selectedChapterIds,
         dialog,
         hasActiveFilters,
-    ) { items, selectedIds, downloads, dialog, hasActiveFilters ->
+        combine(sourceNames, collapsedSourceIds) { names, collapsed -> names to collapsed },
+    ) { items, selectedIds, dialog, hasActiveFilters, groupMeta ->
         State(
             isLoading = items == null,
             hasActiveFilters = hasActiveFilters,
             items = items.orEmpty().map { item ->
-                val downloadState = downloads[item.update.chapterId]
-                item.copy(
-                    selected = item.update.chapterId in selectedIds,
-                    downloadStateProvider = if (downloadState != null) {
-                        { downloadState }
-                    } else {
-                        item.downloadStateProvider
-                    },
-                )
+                item.copy(selected = item.update.chapterId in selectedIds)
             },
+            sourceNames = groupMeta.first,
+            collapsedSourceIds = groupMeta.second,
             dialog = dialog,
         )
     }
@@ -457,6 +479,13 @@ class UpdatesViewModel(
         this.dialog.update { dialog }
     }
 
+    // 新增：折叠/展开某个来源分组。
+    fun toggleSourceGroup(sourceId: Long) {
+        collapsedSourceIds.update { ids ->
+            if (sourceId in ids) ids - sourceId else ids + sourceId
+        }
+    }
+
     fun resetNewUpdatesCount() {
         libraryPreferences.newUpdatesCount.set(0)
     }
@@ -510,22 +539,43 @@ class UpdatesViewModel(
         val hasActiveFilters: Boolean = false,
         val items: List<UpdatesItem> = listOf(),
         val dialog: Dialog? = null,
+        // 新增：源名称表与折叠集合，由内层合并的 groupMeta 赋值，供 getUiModel 分组使用。
+        val sourceNames: Map<Long, String> = emptyMap(),
+        val collapsedSourceIds: Set<Long> = emptySet(),
     ) {
         val selected = items.filter { it.selected }
         val selectionMode = selected.isNotEmpty()
 
         fun getUiModel(): List<UpdatesUiModel> {
-            return items
-                .map { UpdatesUiModel.Item(it) }
-                .insertSeparators { before, after ->
-                    val beforeDate = before?.item?.update?.dateFetch?.toLocalDate()
-                    val afterDate = after?.item?.update?.dateFetch?.toLocalDate()
-                    when {
-                        beforeDate != afterDate && afterDate != null -> UpdatesUiModel.Header(afterDate)
-                        // Return null to avoid adding a separator between two items.
-                        else -> null
+            // 新增：按来源分组，组内维持原有时间倒序与日期分隔。
+            val grouped = items.groupBy { it.update.sourceId }
+            val result = mutableListOf<UpdatesUiModel>()
+            grouped.entries
+                .sortedByDescending { entry -> entry.value.maxOf { it.update.dateFetch } }
+                .forEach { (sourceId, groupItems) ->
+                    result += UpdatesUiModel.SourceHeader(
+                        group = UpdateGroupHeader(
+                            sourceId = sourceId,
+                            sourceName = sourceNames[sourceId] ?: "未知源",
+                            count = groupItems.size,
+                            collapsed = sourceId in collapsedSourceIds,
+                        ),
+                    )
+                    if (sourceId !in collapsedSourceIds) {
+                        result += groupItems
+                            .sortedByDescending { it.update.dateFetch }
+                            .map { UpdatesUiModel.Item(it) }
+                            .insertSeparators { before, after ->
+                                val beforeDate = before?.item?.update?.dateFetch?.toLocalDate()
+                                val afterDate = after?.item?.update?.dateFetch?.toLocalDate()
+                                when {
+                                    beforeDate != afterDate && afterDate != null -> UpdatesUiModel.Header(afterDate)
+                                    else -> null
+                                }
+                            }
                     }
                 }
+            return result
         }
     }
 

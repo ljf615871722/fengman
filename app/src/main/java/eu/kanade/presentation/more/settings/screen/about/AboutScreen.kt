@@ -4,18 +4,24 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -76,6 +82,11 @@ object AboutScreen : Screen() {
         val handleBack = LocalBackPress.current
         val navigator = LocalNavigator.currentOrThrow
         var isCheckingUpdates by remember { mutableStateOf(false) }
+        // 自动安装偏好：从 SharedPreferences 读取，默认关闭；修改时同步写回
+        val updatePrefs = remember { context.getSharedPreferences("app_updates", Context.MODE_PRIVATE) }
+        var autoInstallOnDownload by remember {
+            mutableStateOf(updatePrefs.getBoolean("auto_install_app_update", false))
+        }
         val crashLogUtil = remember { context.appGraph.crashLogUtil }
         val is24HourSystem = rememberIs24HourSystem()
 
@@ -135,6 +146,7 @@ object AboutScreen : Screen() {
                                                     changelogInfo = result.release.info,
                                                     releaseLink = result.release.releaseLink,
                                                     downloadLink = result.release.downloadLink,
+                                                    autoInstallOnDownload = autoInstallOnDownload,
                                                 )
                                                 navigator.push(updateScreen)
                                             },
@@ -146,6 +158,43 @@ object AboutScreen : Screen() {
                                 }
                             },
                         )
+                    }
+
+                    item {
+                        // 「下载完成后自动安装」开关：仅自动拉起系统安装确认，仍需用户点击系统界面的「安装」
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "下载完成后自动安装",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    text = "下载完成后自动弹出系统安装确认，仍需你点击安装",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Switch(
+                                checked = autoInstallOnDownload,
+                                onCheckedChange = { enabled ->
+                                    autoInstallOnDownload = enabled
+                                    updatePrefs.edit()
+                                        .putBoolean("auto_install_app_update", enabled)
+                                        .apply()
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
+                                ),
+                            )
+                        }
                     }
                 }
 
@@ -267,7 +316,7 @@ object AboutScreen : Screen() {
                 }
             }
             else -> {
-                val channel = if (isFossBuildType) "FOSS" else "Stable"
+                val channel = if (isFossBuildType) "枫漫 FOSS" else "枫漫 稳定版"
                 "$channel v${BuildConfig.VERSION_NAME}".let {
                     if (withBuildDate) {
                         "$it (${getFormattedBuildTime()})"

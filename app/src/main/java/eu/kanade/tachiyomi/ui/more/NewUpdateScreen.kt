@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.more
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -16,6 +17,8 @@ class NewUpdateScreen(
     private val changelogInfo: String,
     private val releaseLink: String,
     private val downloadLink: String,
+    // 新增末尾可选参数：下载完成后是否自动拉起系统安装确认，默认关闭，不影响既有调用点
+    private val autoInstallOnDownload: Boolean = false,
 ) : Screen() {
 
     @Composable
@@ -26,6 +29,9 @@ class NewUpdateScreen(
             assistedMetroViewModel<NewUpdateScreenModel, NewUpdateScreenModel.Factory> {
                 create(changelogInfo = changelogInfo, downloadLink = downloadLink)
             }
+        LaunchedEffect(autoInstallOnDownload) {
+            viewModel.setAutoInstallOnDownload(autoInstallOnDownload)
+        }
 
         val state by viewModel.state.collectAsState()
 

@@ -1,20 +1,26 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
 import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.coroutines.delay
@@ -45,6 +51,9 @@ fun LibraryContent(
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
     getItemsForCategory: (Category) -> List<LibraryItem>,
+    // 以下为新增的可选参数：默认关闭，不改变现有调用方行为
+    enableDragSort: Boolean = false,
+    onReorder: ((Int, Int) -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.padding(
@@ -59,6 +68,10 @@ fun LibraryContent(
         var isRefreshing by remember(pagerState.currentPage) { mutableStateOf(false) }
         // Fork (personal use, V2): "全部分组" quick-jump dialog state.
         var showCategoryJump by remember { mutableStateOf(false) }
+
+        // 拖拽排序状态：from 为拖动开始时的目标索引，to 为当前估算索引。
+        var dragFrom by remember { mutableIntStateOf(-1) }
+        var dragTo by remember { mutableIntStateOf(-1) }
 
         if (showPageTabs && categories.isNotEmpty() && (categories.size > 1 || !categories.first().isSystemCategory)) {
             LaunchedEffect(categories) {
@@ -108,40 +121,77 @@ fun LibraryContent(
             )
         }
 
-        PullRefresh(
-            refreshing = isRefreshing,
-            enabled = selection.isEmpty(),
-            onRefresh = {
-                scope.launch {
-                    if (!onRefresh()) return@launch
-                    // Fake refresh status but hide it after a second as it's a long running task
-                    isRefreshing = true
-                    delay(1.seconds)
-                    isRefreshing = false
-                }
-            },
-        ) {
-            LibraryPager(
-                state = pagerState,
-                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
-                hasActiveFilters = hasActiveFilters,
-                selection = selection,
-                searchQuery = searchQuery,
-                onGlobalSearchClicked = onGlobalSearchClicked,
-                getCategoryForPage = { page -> categories[page] },
-                getDisplayMode = getDisplayMode,
-                getColumnsForOrientation = getColumnsForOrientation,
-                getItemsForCategory = getItemsForCategory,
-                onClickManga = { category, manga ->
-                    if (selection.isNotEmpty()) {
-                        onToggleSelection(category, manga)
-                    } else {
-                        onClickManga(manga.manga.id)
+        Box(modifier = Modifier.fillMaxSize()) {
+            PullRefresh(
+                refreshing = isRefreshing,
+                enabled = selection.isEmpty(),
+                onRefresh = {
+                    scope.launch {
+                        if (!onRefresh()) return@launch
+                        // Fake refresh status but hide it after a second as it's a long running task
+                        isRefreshing = true
+                        delay(1.seconds)
+                        isRefreshing = false
                     }
                 },
-                onLongClickManga = onToggleRangeSelection,
-                onClickContinueReading = onContinueReadingClicked,
-            )
+            ) {
+                LibraryPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                    hasActiveFilters = hasActiveFilters,
+                    selection = selection,
+                    searchQuery = searchQuery,
+                    onGlobalSearchClicked = onGlobalSearchClicked,
+                    getCategoryForPage = { page -> categories[page] },
+                    getDisplayMode = getDisplayMode,
+                    getColumnsForOrientation = getColumnsForOrientation,
+                    getItemsForCategory = getItemsForCategory,
+                    onClickManga = { category, manga ->
+                        if (selection.isNotEmpty()) {
+                            onToggleSelection(category, manga)
+                        } else {
+                            onClickManga(manga.manga.id)
+                        }
+                    },
+                    onLongClickManga = onToggleRangeSelection,
+                    onClickContinueReading = onContinueReadingClicked,
+                )
+            }
+
+            // 拖拽手柄仅在开启手排、提供回调、非多选模式下叠加；
+            // 默认关闭时完全不渲染，不影响既有行为，也不与 LazyGrid 滚动/多选手势冲突。
+            if (enableDragSort && onReorder != null && selection.isEmpty()) {
+                val page = pagerState.currentPage.coerceIn(0, categories.lastIndex.coerceAtLeast(0))
+                val itemCount = categories.getOrNull(page)?.let(getItemCountForCategory) ?: 0
+                // 在组合期读取当前像素密度，供拖动回调把 dp 步长换算成 px。
+                val density = LocalDensity.current.density
+                if (itemCount > 0) {
+                    LibraryDragHandle(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = contentPadding.calculateEndPadding(LocalLayoutDirection.current) + 8.dp),
+                        onDragStart = {
+                            // 拖动开始时记录当前可见页的首项作为 from 索引；
+                            // 调用方如需精确到某一项，可在自己的条目上叠加手柄并传入具体索引。
+                            dragFrom = 0
+                            dragTo = 0
+                        },
+                        onDrag = { _, dy ->
+                            // 以每条目约 72dp 为步长把竖直位移换算为目标索引，并夹在合法范围内。
+                            val stepPx = 72f * density
+                            val delta = (dy / stepPx).toInt()
+                            dragTo = (dragFrom + delta).coerceIn(0, itemCount - 1)
+                        },
+                        onDragEnd = {
+                            if (dragFrom >= 0 && dragTo >= 0 && dragFrom != dragTo) {
+                                onReorder(dragFrom, dragTo)
+                            }
+                            dragFrom = -1
+                            dragTo = -1
+                        },
+                    )
+                }
+            }
         }
 
         LaunchedEffect(pagerState.currentPage) {

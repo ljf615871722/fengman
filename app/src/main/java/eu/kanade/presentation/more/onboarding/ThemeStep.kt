@@ -11,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
 import eu.kanade.presentation.more.settings.widget.AppThemeModePreferenceWidget
@@ -40,9 +39,7 @@ internal class ThemeStep : OnboardingStep {
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
             Text(
                 text = "先选个顺眼的样子",
-                // 墨卷：宋体小标题 + 朱砂红点题
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Text(

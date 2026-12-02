@@ -1,22 +1,13 @@
 package eu.kanade.presentation.more
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.tachiyomi.ui.more.DownloadQueueState
 import mihon.icons.materialsymbols.MaterialSymbols
-import tachiyomi.core.common.Constants
-import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.ListGroupHeader
-import tachiyomi.presentation.core.components.ScrollbarLazyColumn
-import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.i18n.pluralStringResource
-import tachiyomi.presentation.core.i18n.stringResource
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import mihon.icons.materialsymbols.automirroredrounded.Label
 import mihon.icons.materialsymbols.rounded.CloudOff
@@ -27,6 +18,13 @@ import mihon.icons.materialsymbols.rounded.QueryStats
 import mihon.icons.materialsymbols.rounded.Settings
 import mihon.icons.materialsymbols.rounded.Storage
 import mihon.icons.materialsymbols.roundedfilled.VolunteerActivism
+import tachiyomi.core.common.Constants
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.ListGroupHeader
+import tachiyomi.presentation.core.components.ScrollbarLazyColumn
+import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 fun MoreScreen(
@@ -71,13 +69,8 @@ fun MoreScreen(
                 )
             }
 
-            // 墨卷：分组之间留出刊行间距，朱砂红小标题样式沿用全局令牌。
-            // ListGroupHeader 自带发丝线，此处不再重复添加。
             item {
-                ListGroupHeader(
-                    modifier = Modifier.padding(top = 16.dp),
-                    text = "内容",
-                )
+                ListGroupHeader(text = "内容")
             }
 
             item {
@@ -131,13 +124,8 @@ fun MoreScreen(
                 )
             }
 
-            // 墨卷：分组之间留出刊行间距，朱砂红小标题样式沿用全局令牌。
-            // ListGroupHeader 自带发丝线，此处不再重复添加。
             item {
-                ListGroupHeader(
-                    modifier = Modifier.padding(top = 16.dp),
-                    text = "其它",
-                )
+                ListGroupHeader(text = "其它")
             }
 
             item {

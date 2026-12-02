@@ -3,7 +3,6 @@ package eu.kanade.presentation.more.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,10 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -29,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import soup.compose.material.motion.animation.materialSharedAxisX
 import soup.compose.material.motion.animation.rememberSlideDistance
@@ -43,12 +41,13 @@ private data class OnboardingUiStep(
 )
 
 /**
- * 枫漫 V4.2「墨卷」设置向导。
+ * 枫漫 V4.1 设置向导。
  *
- * 保留原版四步逻辑，仅替换外层呈现：
- * - WelcomeHero 墨卷刊头 + StepProgress 朱砂进度条
- * - 内容装进方角发丝线描边卡片
- * - 底部「上一步 / 下一步 / 开始使用」方角按钮栏
+ * 保留原版四步逻辑（OnboardingScreen.kt:27-90），仅替换外层呈现：
+ * - 去掉 InfoScreen 的「图标 + 标题 + 说明」老式布局
+ * - 加 WelcomeHero 品牌化页头 + StepProgress 进度条
+ * - 内容装进 surfaceContainerLow / shapes.large 的卡片
+ * - 底部「上一步 / 下一步 / 开始使用」按钮栏
  */
 @Composable
 fun OnboardingScreen(
@@ -77,13 +76,7 @@ fun OnboardingScreen(
         bottomBar = {
             Column(
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.background, RectangleShape)
-                    // 墨卷：底栏顶部朱砂红发丝线，与内容分隔
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = RectangleShape,
-                    )
+                    .background(MaterialTheme.colorScheme.background)
                     .padding(horizontal = 24.dp, vertical = 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -91,11 +84,6 @@ fun OnboardingScreen(
                         OutlinedButton(
                             modifier = Modifier.weight(1f),
                             onClick = { currentStep-- },
-                            // 墨卷：方角描边按钮
-                            shape = RectangleShape,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
                         ) {
                             Text("上一步")
                         }
@@ -111,14 +99,6 @@ fun OnboardingScreen(
                                 currentStep++
                             }
                         },
-                        // 墨卷：朱砂红实心方角主按钮，禁用时退回发丝线色
-                        shape = RectangleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
                     ) {
                         Text(
                             stringResource(
@@ -150,20 +130,15 @@ fun OnboardingScreen(
                 Text(
                     text = "第 ${currentStep + 1} / ${steps.size} 步 · ${current.name}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(MaterialTheme.padding.small))
 
-                // 墨卷：方角发丝线内容卡，纸底色无投影
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, RectangleShape)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = RectangleShape,
-                        )
+                        .clip(MaterialTheme.shapes.large)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(vertical = 8.dp),
                 ) {
                     AnimatedContent(

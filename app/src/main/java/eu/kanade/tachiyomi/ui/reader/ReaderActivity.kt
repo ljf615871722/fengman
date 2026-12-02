@@ -519,6 +519,13 @@ class ReaderActivity : BaseActivity() {
                 menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
             },
             onClickSettings = viewModel::openSettingsDialog,
+
+            // V4.4: 启用阅读页悬浮快调（回调仅做通知；偏好写入由 ReaderQuickSettings 内部完成，
+            // Window/inset 生效继续走本类已有的订阅）
+            showQuickSettings = true,
+            onBrightnessChange = {},
+            onToggleFullscreen = {},
+            onThemeChange = {},
         )
     }
 

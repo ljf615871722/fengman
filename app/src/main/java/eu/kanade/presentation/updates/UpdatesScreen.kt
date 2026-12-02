@@ -2,11 +2,16 @@ package eu.kanade.presentation.updates
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -16,7 +21,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
@@ -34,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.CalendarMonth
+import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.FlipToBack
 import mihon.icons.materialsymbols.rounded.Refresh
@@ -66,6 +76,9 @@ fun UpdateScreen(
     onOpenChapter: (UpdatesItem) -> Unit,
     onFilterClicked: () -> Unit,
     hasActiveFilters: Boolean,
+    // 新增：待更新预览入口与分组折叠回调（末尾可选参数，不破坏既有调用点）。
+    onOpenUpcoming: (() -> Unit)? = null,
+    onToggleSourceGroup: (Long) -> Unit = {},
 ) {
     BackHandler(enabled = state.selectionMode) {
         onSelectAll(false)
@@ -143,6 +156,16 @@ fun UpdateScreen(
                             modifier = Modifier.hazeSource(glassHazeState),
                             contentPadding = contentPadding,
                         ) {
+                            // 新增：待更新预览入口卡片，点击复用现有的日历导航。
+                            if (onOpenUpcoming != null) {
+                                item(key = "updates-preview-upcoming") {
+                                    UpcomingPreviewCard(
+                                        onClick = { onOpenUpcoming() },
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                    )
+                                }
+                            }
+
                             updatesLastUpdatedItem(lastUpdated)
 
                             updatesUiItems(
@@ -152,6 +175,7 @@ fun UpdateScreen(
                                 onClickCover = onClickCover,
                                 onClickUpdate = onOpenChapter,
                                 onDownloadChapter = onDownloadChapter,
+                                onToggleSourceGroup = onToggleSourceGroup,
                             )
                         }
                     }
@@ -258,7 +282,58 @@ private fun UpdatesBottomBar(
     )
 }
 
+/**
+ * 新增：待更新预览入口卡片。点击后走既有 onCalendarClicked 导航到 UpcomingScreen。
+ * 颜色全部取自 MaterialTheme.colorScheme，不写死 hex。
+ */
+@Composable
+private fun UpcomingPreviewCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics(mergeDescendants = true) {
+                role = androidx.compose.ui.semantics.Role.Button
+                contentDescription = "待更新预览"
+            },
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "待更新预览",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "查看即将更新的漫画",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = MaterialSymbols.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 sealed interface UpdatesUiModel {
     data class Header(val date: LocalDate) : UpdatesUiModel
+    // 新增：按来源分组的头部，携带折叠所需的分组信息。
+    data class SourceHeader(val group: UpdateGroupHeader) : UpdatesUiModel
     data class Item(val item: UpdatesItem) : UpdatesUiModel
 }

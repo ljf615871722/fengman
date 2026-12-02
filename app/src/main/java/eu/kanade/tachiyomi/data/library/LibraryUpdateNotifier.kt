@@ -181,6 +181,12 @@ class LibraryUpdateNotifier(
      * @param updates a list of manga with new updates.
      */
     suspend fun showUpdateNotifications(updates: List<Pair<Manga, Array<Chapter>>>) {
+        // 新增：摘要通知也带封面。单条更新用该漫画的圆形封面，多条更新用第一条的封面；
+        // 隐藏通知内容时不读取封面，避免把可读的封面图泄露到锁屏通知上。
+        val summaryIcon = updates
+            .takeIf { it.isNotEmpty() && !securityPreferences.hideNotificationContent.get() }
+            ?.let { getMangaIcon(it.first().first) }
+
         // Parent group notification
         context.notify(
             Notifications.ID_NEW_CHAPTERS,
@@ -210,7 +216,12 @@ class LibraryUpdateNotifier(
             }
 
             setSmallIcon(R.drawable.ic_mihon)
-            setLargeIcon(notificationBitmap)
+            if (summaryIcon != null) {
+                // 新增：摘要通知优先显示漫画封面，加载失败时回退到应用图标。
+                setLargeIcon(summaryIcon)
+            } else {
+                setLargeIcon(notificationBitmap)
+            }
 
             setGroup(Notifications.GROUP_NEW_CHAPTERS)
             setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
