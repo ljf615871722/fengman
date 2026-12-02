@@ -54,9 +54,9 @@ internal fun UpdateGroupHeaderRow(
     ) {
         Icon(
             imageVector = if (group.collapsed) {
-                KeyboardArrowRight
+                MaterialSymbols.Rounded.KeyboardArrowRight
             } else {
-                KeyboardArrowDown
+                MaterialSymbols.Rounded.KeyboardArrowDown
             },
             contentDescription = label,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,

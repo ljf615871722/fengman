@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.rounded.Settings
+import tachiyomi.core.common.preference.toggle
 import tachiyomi.presentation.core.components.material.Slider
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.util.collectAsState
@@ -66,7 +69,7 @@ fun ReaderQuickSettings(
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Icon(imageVector = MaterialSymbols.Rounded.Settings, contentDescription = "阅读快调")
+        Icon(imageVector = Settings, contentDescription = "阅读快调")
     }
 
     if (showPanel) {
@@ -86,7 +89,7 @@ fun ReaderQuickSettings(
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(onClick = { showPanel = false }) {
                         Icon(
-                            imageVector = MaterialSymbols.Rounded.Close,
+                            imageVector = Close,
                             contentDescription = "关闭快调面板",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
