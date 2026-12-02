@@ -69,7 +69,7 @@ fun ReaderQuickSettings(
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Icon(imageVector = Settings, contentDescription = "阅读快调")
+        Icon(imageVector = MaterialSymbols.Rounded.Settings, contentDescription = "阅读快调")
     }
 
     if (showPanel) {
@@ -89,7 +89,7 @@ fun ReaderQuickSettings(
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(onClick = { showPanel = false }) {
                         Icon(
-                            imageVector = Close,
+                            imageVector = MaterialSymbols.Rounded.Close,
                             contentDescription = "关闭快调面板",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
