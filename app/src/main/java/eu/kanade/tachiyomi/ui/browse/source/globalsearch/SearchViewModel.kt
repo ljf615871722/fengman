@@ -28,6 +28,39 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 
+/**
+ * V4.5 全局搜索优化：跨源合并视图里的一本书。
+ * manga 取第一个源的条目做封面/标题；sources 是拥有这本书的源列表。
+ */
+data class MergedResult(
+    val manga: Manga,
+    val sources: List<Source>,
+    val totalCount: Int,
+)
+
+/** 标题归一化：仅去空格/标点 + 小写，不做模糊，避免误合不同作品。 */
+private fun normalizeMangaTitle(title: String): String =
+    title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+
+/** 从各源成功结果里按标题聚合出合并列表。 */
+private fun buildMergedResults(items: Map<Source, SearchItemResult>): List<MergedResult> {
+    val groups = LinkedHashMap<String, MutableList<Pair<Source, Manga>>>()
+    items.forEach { (source, result) ->
+        if (result !is SearchItemResult.Success) return@forEach
+        result.result.forEach { manga ->
+            val key = normalizeMangaTitle(manga.title)
+            groups.getOrPut(key) { mutableListOf() }.add(source to manga)
+        }
+    }
+    return groups.values.map { entries ->
+        MergedResult(
+            manga = entries.first().second,
+            sources = entries.map { it.first }.distinctBy { it.id },
+            totalCount = entries.size,
+        )
+    }.sortedByDescending { it.totalCount }
+}
+
 abstract class SearchViewModel(
     initialState: State = State(),
     sourcePreferences: SourcePreferences,
@@ -49,22 +82,31 @@ abstract class SearchViewModel(
 
     private val coroutineDispatcher = Dispatchers.IO.limitedParallelism(5)
     private var searchJob: Job? = null
+    /** V4.5：正在加载更多的源，防止重复点击。 */
+    private val loadingMoreSources = mutableSetOf<Long>()
 
     private val enabledLanguages = sourcePreferences.enabledLanguages.get()
     private val disabledSources = sourcePreferences.disabledSources.get()
     protected val pinnedSources = sourcePreferences.pinnedSources.get()
 
     private var lastQuery: String? = null
-    private var lastSourceFilter: SourceFilter? = null
 
     protected var extensionFilter: String? = null
 
-    open val sortComparator = { map: Map<Source, SearchItemResult> ->
-        compareBy<Source>(
-            { (map[it] as? SearchItemResult.Success)?.isEmpty ?: true },
-            { "${it.id}" !in pinnedSources },
-            { "${it.name.lowercase()} (${it.lang})" },
-        )
+    /** V4.5：按 sortMode 生成来源排序比较器；迁移页子类仍可覆盖。 */
+    private fun sortItems(mode: Int, map: Map<Source, SearchItemResult>): Comparator<Source> =
+        when (mode) {
+            1 -> compareByDescending<Source> { (map[it] as? SearchItemResult.Success)?.result?.size ?: -1 }
+            2 -> compareBy<Source> { "${it.name.lowercase()} (${it.lang})" }
+            else -> compareBy<Source>(
+                { (map[it] as? SearchItemResult.Success)?.isEmpty ?: true },
+                { "${it.id}" !in pinnedSources },
+                { "${it.name.lowercase()} (${it.lang})" },
+            )
+        }
+
+    open val sortComparator: (Map<Source, SearchItemResult>) -> Comparator<Source> = { map ->
+        sortItems(state.value.sortMode, map)
     }
 
     init {
@@ -73,6 +115,47 @@ abstract class SearchViewModel(
                 state.update { it.copy(onlyShowHasResults = onlyShowHasResults) }
             }
         }
+        // V4.5：新增偏好收集，改动即时反映到 State
+        viewModelScope.launch {
+            preferences.globalSearchHistory.changes().collectLatest { raw ->
+                state.update { it.copy(history = parseHistory(raw)) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.globalSearchSortMode.changes().collectLatest { mode ->
+                state.update { current ->
+                    current.copy(
+                        sortMode = mode,
+                        items = current.items.toSortedMap(sortItems(mode, current.items)),
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.globalSearchGroupByTitle.changes().collectLatest { enabled ->
+                state.update { it.copy(groupByTitle = enabled) }
+            }
+        }
+        // 同步初始值（changes() 不保证立即发射）
+        state.update {
+            it.copy(
+                history = parseHistory(preferences.globalSearchHistory.get()),
+                sortMode = preferences.globalSearchSortMode.get(),
+                groupByTitle = preferences.globalSearchGroupByTitle.get(),
+                pinnedSourceIds = pinnedSources,
+            )
+        }
+    }
+
+    private fun parseHistory(raw: String): List<String> =
+        raw.split('|').map { it.trim() }.filter { it.isNotEmpty() }.take(20)
+
+    /** 搜索词写入历史：去重、移到最前、最多 20 条。 */
+    private fun recordHistory(query: String) {
+        val current = parseHistory(preferences.globalSearchHistory.get()).toMutableList()
+        current.remove(query)
+        current.add(0, query)
+        preferences.globalSearchHistory.set(current.take(20).joinToString("|"))
     }
 
     @Composable
@@ -115,52 +198,88 @@ abstract class SearchViewModel(
         state.update { it.copy(searchQuery = query) }
     }
 
+    /** V4.5：切换来源范围只改 State，由 filteredItems 即时过滤，不再重搜。 */
     fun setSourceFilter(filter: SourceFilter) {
         state.update { it.copy(sourceFilter = filter) }
-        search()
     }
 
+    /** V4.5：单独重搜失败源，其它源结果不动。 */
+    private fun retrySource(source: Source, query: String) {
+        if (!loadingMoreSources.add(source.id)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val page = withContext(coroutineDispatcher) {
+                    source.getSearchManga(1, query, source.getFilterList())
+                }
+                val titles = page.mangas
+                    .map { it.toDomainManga(source.id) }
+                    .distinctBy { it.url }
+                    .let { networkToLocalManga(it) }
+                updateItem(
+                    source,
+                    SearchItemResult.Success(
+                        result = titles,
+                        hasNextPage = page.hasNextPage,
+                        loadedPage = 1,
+                    ),
+                )
+            } catch (e: Exception) {
+                updateItem(source, SearchItemResult.Error(e))
+            } finally {
+                loadingMoreSources.remove(source.id)
+            }
+        }
+    }
+
+    /** V4.5：有结果开关走偏好 changes() 即时生效，不再重搜。 */
     fun toggleFilterResults() {
         preferences.globalSearchFilterState.toggle()
     }
 
+    /** V4.5：排序循环切换（默认 → 结果数 → 源名），偏好变更即时重排。 */
+    fun cycleSortMode() {
+        updateSortMode((state.value.sortMode + 1) % 3)
+    }
+
+    fun updateSortMode(mode: Int) {
+        state.update { current ->
+            current.copy(
+                sortMode = mode,
+                items = current.items.toSortedMap(sortItems(mode, current.items)),
+            )
+        }
+        preferences.globalSearchSortMode.set(mode)
+    }
+
+    /** V4.5：跨源合并去重开关。 */
+    fun toggleGroupByTitle() {
+        preferences.globalSearchGroupByTitle.toggle()
+    }
+
+    /** V4.5：清空搜索历史。 */
+    fun clearHistory() {
+        preferences.globalSearchHistory.set("")
+        state.update { it.copy(history = emptyList()) }
+    }
+
     fun search() {
         val query = state.value.searchQuery
-        val sourceFilter = state.value.sourceFilter
-
         if (query.isNullOrBlank()) return
 
-        val sameQuery = this.lastQuery == query
-        if (sameQuery && this.lastSourceFilter == sourceFilter) return
-
+        // V4.5：同一关键词不重复搜索；来源筛选切换不再触发 search()
+        if (this.lastQuery == query) return
         this.lastQuery = query
-        this.lastSourceFilter = sourceFilter
 
         searchJob?.cancel()
+        recordHistory(query)
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             val sources = getSelectedSources()
-
-            // Reuse previous results if possible
-            if (sameQuery) {
-                val existingResults = state.value.items
-                updateItems(
-                    sources
-                        .associateWith { existingResults[it] ?: SearchItemResult.Loading },
-                )
-            } else {
-                updateItems(
-                    sources
-                        .associateWith { SearchItemResult.Loading },
-                )
-            }
+            // V4.5：始终搜全部启用源，结果全量缓存；PinnedOnly/All 只影响显示过滤
+            updateItems(sources.associateWith { SearchItemResult.Loading })
 
             sources.map { source ->
                 async {
-                    if (state.value.items[source] !is SearchItemResult.Loading) {
-                        return@async
-                    }
-
                     try {
                         val page = withContext(coroutineDispatcher) {
                             source.getSearchManga(1, query, source.getFilterList())
@@ -172,7 +291,14 @@ abstract class SearchViewModel(
                             .let { networkToLocalManga(it) }
 
                         if (isActive) {
-                            updateItem(source, SearchItemResult.Success(titles))
+                            updateItem(
+                                source,
+                                SearchItemResult.Success(
+                                    result = titles,
+                                    hasNextPage = page.hasNextPage,
+                                    loadedPage = 1,
+                                ),
+                            )
                         }
                     } catch (e: Exception) {
                         if (isActive) {
@@ -185,12 +311,46 @@ abstract class SearchViewModel(
         }
     }
 
+    /** V4.5：单个源加载下一页；失败保留已有结果，不覆盖成 Error。 */
+    fun loadMore(source: Source) {
+        val query = state.value.searchQuery ?: return
+        val current = state.value.items[source]
+        // V4.5：失败源的「重试」也走这里，只重搜该源，不影响其它源
+        if (current is SearchItemResult.Error) {
+            retrySource(source, query)
+            return
+        }
+        if (current !is SearchItemResult.Success || !current.hasNextPage) return
+        if (!loadingMoreSources.add(source.id)) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val nextPage = current.loadedPage + 1
+                val page = withContext(coroutineDispatcher) {
+                    source.getSearchManga(nextPage, query, source.getFilterList())
+                }
+                val merged = (current.result + page.mangas.map { it.toDomainManga(source.id) })
+                    .distinctBy { it.url }
+                    .let { networkToLocalManga(it) }
+                updateItem(
+                    source,
+                    SearchItemResult.Success(
+                        result = merged,
+                        hasNextPage = page.hasNextPage,
+                        loadedPage = nextPage,
+                    ),
+                )
+            } catch (_: Exception) {
+                // 加载更多失败：保留已有结果，用户仍可看到已加载的内容
+            } finally {
+                loadingMoreSources.remove(source.id)
+            }
+        }
+    }
+
     private fun updateItems(items: Map<Source, SearchItemResult>) {
         state.update {
-            it.copy(
-                items = items
-                    .toSortedMap(sortComparator(items)),
-            )
+            it.copy(items = items.toSortedMap(sortComparator(items)))
         }
     }
 
@@ -222,10 +382,24 @@ abstract class SearchViewModel(
         val onlyShowHasResults: Boolean = false,
         val items: Map<Source, SearchItemResult> = mapOf(),
         val dialog: Dialog? = null,
+        // V4.5 全局搜索优化新增字段
+        val history: List<String> = emptyList(),
+        val sortMode: Int = 0,
+        val groupByTitle: Boolean = false,
+        val pinnedSourceIds: Set<String> = emptySet(),
     ) {
         val progress: Int = items.count { it.value !is SearchItemResult.Loading }
         val total: Int = items.size
-        val filteredItems = items.filter { (_, result) -> result.isVisible(onlyShowHasResults) }
+
+        /** V4.5：来源范围 + 有结果筛选即时生效，不再重搜。 */
+        val filteredItems: Map<Source, SearchItemResult> = items.filter { (source, result) ->
+            (sourceFilter != SourceFilter.PinnedOnly || "${source.id}" in pinnedSourceIds) &&
+                result.isVisible(onlyShowHasResults)
+        }
+
+        /** V4.5：跨源合并去重结果，基于已过滤来源，切置顶/全部/有结果即时生效。 */
+        val mergedResults: List<MergedResult>
+            get() = buildMergedResults(filteredItems)
     }
 
     sealed interface Dialog {
@@ -247,6 +421,10 @@ sealed interface SearchItemResult {
 
     data class Success(
         val result: List<Manga>,
+        /** V4.5：该源是否还有下一页。 */
+        val hasNextPage: Boolean = false,
+        /** V4.5：已加载到的页码。 */
+        val loadedPage: Int = 1,
     ) : SearchItemResult {
         val isEmpty: Boolean
             get() = result.isEmpty()

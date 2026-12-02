@@ -163,10 +163,10 @@ class LibraryPreferences(
         true,
     )
 
-    /** Hopper 悬浮按钮停靠位置。 */
+    /** Hopper 悬浮按钮停靠位置。默认贴右边缘，不再居中挡交互。 */
     val hopperPosition: Preference<HopperPosition> = preferenceStore.getEnum(
         "library_hopper_position",
-        HopperPosition.CENTER,
+        HopperPosition.RIGHT,
     )
 
     /** 记录各维度下用户折叠的分组 key（内存态之外做持久化）。 */

@@ -147,14 +147,14 @@ class MangaScreen(
                 }
             },
             onTagSearch = { scope.launch { performGenreSearch(navigator, it, viewModel.source!!) } },
-            // V4.3 修复：标签菜单"在书架中搜索"——必须先 pop 关掉详情页再发事件。
-            // 详情页盖在 HomeScreen 上时，HomeScreen 的事件收集协程已停止，
-            // 直接 channel.send 会一直挂起；即便收到，界面也仍停在详情页看不到结果。
-            // 与 performSearch 的 HomeScreen 分支（先 pop 再 search）保持一致。
+            // 标签菜单"搜索书架"：先 pop 关掉详情页，再把标签作为 genre: 字段查询发到书架。
+            // 用 genre:"标签" 走精确标签过滤（LibraryViewModel 的 QueryNode GENRE 分支），
+            // 而不是裸词跨全字段文本搜索；引号包裹兼容含空格/特殊字符的标签。
+            // HomeScreen/LibraryTab 的事件通道已改 CONFLATED，send 不再因收集协程未就绪而挂起。
             onLibraryTagSearch = { tag ->
                 scope.launch {
                     navigator.pop()
-                    HomeScreen.search(tag)
+                    HomeScreen.search("genre:\"$tag\"")
                 }
             },
             // V4.4: 长按标签走全局搜索；同样先 pop 再 push，避免详情页盖在 HomeScreen 上时 channel 发送挂起

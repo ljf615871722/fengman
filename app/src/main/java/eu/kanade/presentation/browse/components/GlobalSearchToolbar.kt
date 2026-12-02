@@ -29,6 +29,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.Keep
+import mihon.icons.materialsymbols.rounded.SortByAlpha
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -47,6 +48,14 @@ fun GlobalSearchToolbar(
     onlyShowHasResults: Boolean,
     onToggleResults: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
+    // V4.5 全局搜索优化新增参数，全部带默认值保证迁移页等旧调用点兼容
+    history: List<String> = emptyList(),
+    sortMode: Int = 0,
+    onCycleSortMode: () -> Unit = {},
+    groupByTitle: Boolean = false,
+    onToggleGroupByTitle: () -> Unit = {},
+    onSelectHistory: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
 ) {
     Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         Box {
@@ -75,8 +84,8 @@ fun GlobalSearchToolbar(
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // TODO: make this UX better; it only applies when triggering a new search
             if (!hideSourceFilter) {
+                // V4.5：点击只切换显示范围，立即过滤已有结果，不再重搜
                 FilterChip(
                     selected = sourceFilter == SourceFilter.PinnedOnly,
                     onClick = { onChangeSearchFilter(SourceFilter.PinnedOnly) },
@@ -84,8 +93,7 @@ fun GlobalSearchToolbar(
                         Icon(
                             imageVector = MaterialSymbols.Rounded.Keep,
                             contentDescription = null,
-                            modifier = Modifier
-                                .size(FilterChipDefaults.IconSize),
+                            modifier = Modifier.size(FilterChipDefaults.IconSize),
                         )
                     },
                     label = {
@@ -99,13 +107,50 @@ fun GlobalSearchToolbar(
                         Icon(
                             imageVector = MaterialSymbols.Rounded.DoneAll,
                             contentDescription = null,
-                            modifier = Modifier
-                                .size(FilterChipDefaults.IconSize),
+                            modifier = Modifier.size(FilterChipDefaults.IconSize),
                         )
                     },
                     label = {
                         Text(text = stringResource(MR.strings.all))
                     },
+                )
+
+                VerticalDivider(modifier = Modifier.height(FilterChipDefaults.Height))
+
+                // V4.5：排序循环切换（默认 → 结果数 → 源名）
+                FilterChip(
+                    selected = sortMode != 0,
+                    onClick = onCycleSortMode,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = MaterialSymbols.Rounded.SortByAlpha,
+                            contentDescription = null,
+                            modifier = Modifier.size(FilterChipDefaults.IconSize),
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = when (sortMode) {
+                                1 -> "结果数"
+                                2 -> "源名"
+                                else -> "排序"
+                            },
+                        )
+                    },
+                )
+
+                // V4.5：跨源合并去重开关
+                FilterChip(
+                    selected = groupByTitle,
+                    onClick = onToggleGroupByTitle,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = MaterialSymbols.Rounded.FilterList,
+                            contentDescription = null,
+                            modifier = Modifier.size(FilterChipDefaults.IconSize),
+                        )
+                    },
+                    label = { Text(text = "合并同书") },
                 )
 
                 VerticalDivider(modifier = Modifier.height(FilterChipDefaults.Height))
@@ -118,14 +163,42 @@ fun GlobalSearchToolbar(
                     Icon(
                         imageVector = MaterialSymbols.Rounded.FilterList,
                         contentDescription = null,
-                        modifier = Modifier
-                            .size(FilterChipDefaults.IconSize),
+                        modifier = Modifier.size(FilterChipDefaults.IconSize),
                     )
                 },
                 label = {
                     Text(text = stringResource(MR.strings.has_results))
                 },
             )
+        }
+
+        // V4.5：搜索历史（空搜索框且无来源过滤时显示，一键重搜）
+        if (!hideSourceFilter && searchQuery.isNullOrBlank() && history.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = MaterialTheme.padding.small, vertical = MaterialTheme.padding.extraSmall),
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "最近搜索",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                history.forEach { query ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSelectHistory(query) },
+                        label = { Text(query, maxLines = 1) },
+                    )
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = onClearHistory,
+                    label = { Text("清除") },
+                )
+            }
         }
 
         HorizontalDivider()

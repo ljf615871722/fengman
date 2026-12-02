@@ -295,10 +295,10 @@ fun ExpandableMangaDescription(
                 var showMenu by remember { mutableStateOf(false) }
                 var tagSelected by remember { mutableStateOf("") }
 
-                // V4.4: 标签单击直接进书架搜索；长按走全局搜索；菜单只保留源搜索与复制
+                // 标签单击弹出二级菜单；长按仍走全局搜索快路径
                 val onTagClick: (String) -> Unit = { tag ->
                     tagSelected = tag
-                    onLibraryTagSearch(tag)
+                    showMenu = true
                 }
                 val onTagLongClick: (String) -> Unit = { tag ->
                     tagSelected = tag
@@ -308,16 +308,24 @@ fun ExpandableMangaDescription(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
                 ) {
-                    // V4.4: 单击标签已直接搜书架，菜单保留源搜索/全局搜索/复制
                     DropdownMenuItem(
-                        text = { Text(text = stringResource(MR.strings.action_search)) },
+                        // J2K 同款菜单：搜索书架（按标签过滤书架）
+                        text = { Text(text = "搜索书架") },
+                        onClick = {
+                            onLibraryTagSearch(tagSelected)
+                            showMenu = false
+                        },
+                    )
+                    DropdownMenuItem(
+                        // J2K 同款菜单：搜索当前漫画的画源（本源内按标签搜索）
+                        text = { Text(text = "搜索当前漫画的画源") },
                         onClick = {
                             onTagSearch(tagSelected)
                             showMenu = false
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text(text = "全局搜索") },
+                        text = { Text(text = stringResource(MR.strings.action_global_search)) },
                         onClick = {
                             onGlobalTagSearch(tagSelected)
                             showMenu = false

@@ -1220,7 +1220,7 @@ class LibraryViewModel(
         val groupingMode: LibraryGroupingMode = LibraryGroupingMode.CATEGORY,
         val displayedGroups: List<LibraryGroup> = emptyList(),
         val collapsedGroups: Set<String> = emptySet(),
-        val hopperPosition: DomainHopperPosition = DomainHopperPosition.CENTER,
+        val hopperPosition: DomainHopperPosition = DomainHopperPosition.RIGHT,
         private val activeCategoryIndex: Int = 0,
         private val groupedFavorites: Map<Category, List</* LibraryItem */ Long>> = emptyMap(),
     ) {

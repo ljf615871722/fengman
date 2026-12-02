@@ -61,10 +61,18 @@ class GlobalSearchScreen(
                 state = state,
                 navigateUp = navigator::pop,
                 onChangeSearchQuery = viewModel::updateSearchQuery,
-                onSearch = { viewModel.search() },
+                onSearch = { query -> viewModel.updateSearchQuery(query); viewModel.search() },
                 getManga = { viewModel.getManga(it) },
                 onChangeSearchFilter = viewModel::setSourceFilter,
                 onToggleResults = viewModel::toggleFilterResults,
+                onCycleSortMode = viewModel::cycleSortMode,
+                onToggleGroupByTitle = viewModel::toggleGroupByTitle,
+                onSelectHistory = { query ->
+                    viewModel.updateSearchQuery(query)
+                    viewModel.search()
+                },
+                onClearHistory = viewModel::clearHistory,
+                onLoadMore = viewModel::loadMore,
                 onClickSource = {
                     navigator.push(BrowseSourceScreen(it.id, state.searchQuery))
                 },

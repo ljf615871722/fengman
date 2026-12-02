@@ -343,19 +343,6 @@ private fun ColumnScope.DisplayPage(
         label = "所有分类一个长列表",
         pref = viewModel.libraryPreferences.showAllCategoriesInOneList,
     )
-    SelectDynamicSetting(
-        label = "跳转按钮位置",
-        options = arrayOf("左", "中", "右"),
-        selectedIndex = when (viewModel.libraryPreferences.hopperPosition.collectAsState().value) {
-            LibraryPreferences.HopperPosition.LEFT -> 0
-            LibraryPreferences.HopperPosition.CENTER -> 1
-            LibraryPreferences.HopperPosition.RIGHT -> 2
-        },
-        onSelect = { index ->
-            val values = LibraryPreferences.HopperPosition.entries
-            viewModel.libraryPreferences.hopperPosition.set(values[index])
-        },
-    )
 
     CheckboxItem(
         label = "低内存模式（缩小封面缓存）",

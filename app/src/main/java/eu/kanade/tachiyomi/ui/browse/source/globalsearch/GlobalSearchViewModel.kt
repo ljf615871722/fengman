@@ -52,8 +52,8 @@ class GlobalSearchViewModel(
         }
     }
 
+    // V4.5：搜索时取全部启用源；「置顶/全部」改为显示侧即时过滤，切 chip 不再重搜。
     override suspend fun getEnabledSources(): List<Source> {
         return super.getEnabledSources()
-            .filter { state.value.sourceFilter != SourceFilter.PinnedOnly || "${it.id}" in pinnedSources }
     }
 }

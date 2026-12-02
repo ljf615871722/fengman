@@ -32,7 +32,6 @@ import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.components.LibraryContent
 import eu.kanade.presentation.library.components.LibraryDynamicContent
 import eu.kanade.presentation.library.components.LibraryToolbar
-import eu.kanade.presentation.library.components.HopperPosition
 
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.more.onboarding.GETTING_STARTED_URL
@@ -56,7 +55,6 @@ import mihon.icons.materialsymbols.automirroredrounded.Help
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
-import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -184,16 +182,12 @@ data object LibraryTab : Tab {
                     )
                 }
                 else -> {
-                    // 动态分组视图：所有分组一个长列表 + 折叠 header + hopper。
+                    // 动态分组视图：所有分组一个长列表 + 折叠 header。
                     // 原 LibraryContent 分支保留，仅在「所有分类一个长列表」开启时切换。
+                    // 四种显示模式（列表/紧凑网格/封面网格/松散网格）在长列表内均生效。
                     if (state.displayedGroups.isNotEmpty() &&
                         settingsViewModel.libraryPreferences.showAllCategoriesInOneList.get()
                     ) {
-                        val position = when (state.hopperPosition) {
-                            LibraryPreferences.HopperPosition.LEFT -> HopperPosition.LEFT
-                            LibraryPreferences.HopperPosition.CENTER -> HopperPosition.CENTER
-                            LibraryPreferences.HopperPosition.RIGHT -> HopperPosition.RIGHT
-                        }
                         LibraryDynamicContent(
                             groups = state.displayedGroups,
                             collapsedGroups = state.collapsedGroups,
@@ -201,13 +195,11 @@ data object LibraryTab : Tab {
                             selection = state.selection,
                             contentPadding = contentPadding,
                             currentGroupIndex = state.coercedActiveCategoryIndex,
-                            hopperPosition = position,
                             onToggleGroupCollapsed = viewModel::toggleGroupCollapsed,
                             onSortGroup = { key -> viewModel.refreshGroup(key) },
                             onRefreshGroup = { key -> viewModel.refreshGroup(key) },
                             onRefresh = { onClickRefresh(state.activeCategory) },
                             onCurrentGroupIndexChanged = viewModel::updateActiveCategoryIndex,
-                            onOpenHopperSettings = { viewModel.showSettingsDialog() },
                             onClickManga = { navigator.push(MangaScreen(it)) },
                             onContinueReadingClicked = { it: LibraryManga ->
                                 scope.launch {
@@ -236,6 +228,8 @@ data object LibraryTab : Tab {
                             },
                             getItemsForGroup = { group -> viewModel.getItemsForGroup(group) },
                             getItemCountForGroup = { group -> state.getItemCountForGroup(group) },
+                            getDisplayMode = { viewModel.getDisplayMode() },
+                            getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
                         )
                     } else {
                     LibraryContent(
@@ -346,11 +340,14 @@ data object LibraryTab : Tab {
     }
 
     // For invoking search from other screen
-    private val queryEvent = Channel<String>()
+    // CONFLATED：goToLibraryTab() 后本页收集协程未必已就绪，无缓冲 send 会挂起；
+    // 合并通道 send 永不阻塞，只保留最新搜索意图（配合 HomeScreen 的 librarySearchEvent）。
+    private val queryEvent = Channel<String>(Channel.CONFLATED)
     suspend fun search(query: String) = queryEvent.send(query)
 
     // V4.3: 从漫画详情长按"在书架"按钮跳到某分类
-    private val categoryEvent = Channel<Long>()
+    // 与 openCategoryEvent 同为两级串联，第二级也改 CONFLATED，避免 send 挂起。
+    private val categoryEvent = Channel<Long>(Channel.CONFLATED)
     suspend fun openCategory(categoryId: Long) = categoryEvent.send(categoryId)
 
     // For opening settings sheet in LibraryController

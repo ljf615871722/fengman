@@ -1,11 +1,14 @@
 package eu.kanade.presentation.library.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -16,24 +19,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
+import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.tachiyomi.ui.library.LibraryGroup
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.PullRefresh
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 动态分组长列表视图：所有分组在一个可滚动列表里，分组头吸顶、可折叠，
- * 并可悬浮 hopper 快速跳转。原 [LibraryContent] 的公开签名保持不变。
- *
- * 注意：CategoryHopper / HopperJumpSheet / GroupHeaderRow 由另一个模块提供，
- * 这里只用 String/Int/Boolean 基本类型接线，不依赖其内部结构。
+ * 动态分组长列表视图：所有分组在一个可滚动列表里，分组头吸顶、可折叠。
+ * 与 [LibraryContent] 一样支持四种显示模式（列表 / 紧凑网格 / 封面网格 / 松散网格）。
  */
 @Composable
 fun LibraryDynamicContent(
@@ -43,13 +47,11 @@ fun LibraryDynamicContent(
     selection: Set<Long>,
     contentPadding: PaddingValues,
     currentGroupIndex: Int,
-    hopperPosition: HopperPosition,
     onToggleGroupCollapsed: (String) -> Unit,
     onSortGroup: (String) -> Unit,
     onRefreshGroup: (String) -> Unit,
     onRefresh: suspend () -> Boolean,
     onCurrentGroupIndexChanged: (Int) -> Unit,
-    onOpenHopperSettings: () -> Unit,
     onClickManga: (Long) -> Unit,
     onContinueReadingClicked: ((LibraryManga) -> Unit)?,
     onToggleSelection: (LibraryGroup, LibraryManga) -> Unit,
@@ -57,20 +59,30 @@ fun LibraryDynamicContent(
     onGlobalSearchClicked: () -> Unit,
     getItemsForGroup: (LibraryGroup) -> List<LibraryItem>,
     getItemCountForGroup: (LibraryGroup) -> Int?,
+    getDisplayMode: () -> PreferenceMutableState<LibraryDisplayMode>,
+    getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
-    var showJumpSheet by remember { mutableStateOf(false) }
 
-    val groupLabels = groups.map { it.label }
+    val displayMode by getDisplayMode()
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val columns by if (displayMode != LibraryDisplayMode.List) {
+        // 照 LibraryPager.kt:69-77 的范式：仅非列表模式读取列数偏好
+        remember(isLandscape) { getColumnsForOrientation(isLandscape) }
+    } else {
+        remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    }
+
     val safeIndex = currentGroupIndex.coerceIn(0, groups.lastIndex.coerceAtLeast(0))
 
-    // 索引变化时滚到对应分组（hopper 跳转 / 外部切维度均走这里）。
+    // 索引变化时滚到对应分组（外部切维度均走这里）。
     LaunchedEffect(safeIndex, groups) {
         if (groups.isEmpty()) return@LaunchedEffect
         val firstVisible = listState.firstVisibleItemIndex
-        val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery)
+        val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery, displayMode, columns)
         if (firstVisible != headerIndex) {
             listState.animateScrollToItem(headerIndex)
         }
@@ -126,88 +138,200 @@ fun LibraryDynamicContent(
 
                     if (group.key !in collapsedGroups) {
                         val items = getItemsForGroup(group)
-                        items(
-                            items = items,
-                            key = { "item:${group.key}:${it.id}" },
-                            contentType = { "library_list_item" },
-                        ) { libraryItem ->
-                            val manga = libraryItem.libraryManga.manga
-                            MangaListItem(
-                                isSelected = manga.id in selection,
-                                title = manga.title,
-                                coverData = tachiyomi.domain.manga.model.MangaCover(
-                                    mangaId = manga.id,
-                                    sourceId = manga.source,
-                                    isMangaFavorite = manga.favorite,
-                                    url = manga.thumbnailUrl,
-                                    lastModified = manga.coverLastModified,
-                                ),
-                                badge = {
-                                    DownloadsBadge(count = libraryItem.badges.downloadCount)
-                                    UnreadBadge(count = libraryItem.badges.unreadCount)
-                                    LanguageBadge(
-                                        isLocal = libraryItem.badges.isLocal,
-                                        sourceLanguage = libraryItem.badges.sourceLanguage,
+                        when (displayMode) {
+                            LibraryDisplayMode.List -> {
+                                items(
+                                    items = items,
+                                    key = { "item:${group.key}:${it.id}" },
+                                    contentType = { "library_list_item" },
+                                ) { libraryItem ->
+                                    LibraryListMangaItem(
+                                        libraryItem = libraryItem,
+                                        selection = selection,
+                                        onClickManga = onClickManga,
+                                        onContinueReadingClicked = onContinueReadingClicked,
+                                        onToggleSelection = { onToggleSelection(group, it) },
+                                        onToggleRangeSelection = { onToggleRangeSelection(group, it) },
                                     )
-                                    LastUpdatedBadge(epochMillis = libraryItem.badges.lastUpdated)
-                                },
-                                onLongClick = { onToggleRangeSelection(group, libraryItem.libraryManga) },
-                                onClick = {
-                                    if (selection.isNotEmpty()) {
-                                        onToggleSelection(group, libraryItem.libraryManga)
-                                    } else {
-                                        onClickManga(manga.id)
+                                }
+                            }
+                            LibraryDisplayMode.CompactGrid, LibraryDisplayMode.CoverOnlyGrid -> {
+                                val count = if (columns == 0) 3 else columns.coerceAtLeast(1)
+                                val showTitle = displayMode is LibraryDisplayMode.CompactGrid
+                                chunked(items, count).forEachIndexed { rowIndex, row ->
+                                    item(key = "grid:${group.key}:$rowIndex") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp),
+                                        ) {
+                                            row.forEach { libraryItem ->
+                                                Box(modifier = Modifier.weight(1f).padding(4.dp)) {
+                                                    LibraryGridMangaItem(
+                                                        libraryItem = libraryItem,
+                                                        showTitle = showTitle,
+                                                        comfortable = false,
+                                                        selection = selection,
+                                                        onClickManga = onClickManga,
+                                                        onContinueReadingClicked = onContinueReadingClicked,
+                                                        onToggleSelection = { onToggleSelection(group, it) },
+                                                        onToggleRangeSelection = { onToggleRangeSelection(group, it) },
+                                                    )
+                                                }
+                                            }
+                                            // 不满一行补空占位格，避免末尾单个封面被 weight 撑满整行
+                                            repeat(count - row.size) {
+                                                Box(modifier = Modifier.weight(1f).padding(4.dp))
+                                            }
+                                        }
                                     }
-                                },
-                                onClickContinueReading = if (onContinueReadingClicked != null && libraryItem.unreadCount > 0) {
-                                    { onContinueReadingClicked(libraryItem.libraryManga) }
-                                } else {
-                                    null
-                                },
-                            )
+                                }
+                            }
+                            LibraryDisplayMode.ComfortableGrid -> {
+                                val count = if (columns == 0) 3 else columns.coerceAtLeast(1)
+                                chunked(items, count).forEachIndexed { rowIndex, row ->
+                                    item(key = "grid:${group.key}:$rowIndex") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp),
+                                        ) {
+                                            row.forEach { libraryItem ->
+                                                Box(modifier = Modifier.weight(1f).padding(4.dp)) {
+                                                    LibraryGridMangaItem(
+                                                        libraryItem = libraryItem,
+                                                        showTitle = true,
+                                                        comfortable = true,
+                                                        selection = selection,
+                                                        onClickManga = onClickManga,
+                                                        onContinueReadingClicked = onContinueReadingClicked,
+                                                        onToggleSelection = { onToggleSelection(group, it) },
+                                                        onToggleRangeSelection = { onToggleRangeSelection(group, it) },
+                                                    )
+                                                }
+                                            }
+                                            // 不满一行补空占位格，避免末尾单个封面被 weight 撑满整行
+                                            repeat(count - row.size) {
+                                                Box(modifier = Modifier.weight(1f).padding(4.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-
-        if (groups.isNotEmpty()) {
-            CategoryHopper(
-                groups = groupLabels,
-                currentIndex = safeIndex,
-                onJumpTo = { target -> onCurrentGroupIndexChanged(target.coerceIn(0, groups.lastIndex)) },
-                onJumpNext = {
-                    onCurrentGroupIndexChanged((safeIndex + 1).coerceAtMost(groups.lastIndex))
-                },
-                onJumpPrevious = {
-                    onCurrentGroupIndexChanged((safeIndex - 1).coerceAtLeast(0))
-                },
-                onOpenJumpDialog = { showJumpSheet = true },
-                onOpenSettings = onOpenHopperSettings,
-                modifier = Modifier.align(
-                    when (hopperPosition) {
-                        HopperPosition.LEFT -> Alignment.CenterStart
-                        HopperPosition.CENTER -> Alignment.Center
-                        HopperPosition.RIGHT -> Alignment.CenterEnd
-                    },
-                ),
-                position = hopperPosition,
-            )
-        }
-
-        if (showJumpSheet) {
-            HopperJumpSheet(
-                groups = groupLabels,
-                currentIndex = safeIndex,
-                onJumpTo = { target ->
-                    showJumpSheet = false
-                    onCurrentGroupIndexChanged(target.coerceIn(0, groups.lastIndex))
-                },
-                onDismiss = { showJumpSheet = false },
-            )
-        }
     }
 }
+
+/** 单个列表条目，复用 LibraryContent 同款 MangaListItem 与角标。 */
+@Composable
+private fun LibraryListMangaItem(
+    libraryItem: LibraryItem,
+    selection: Set<Long>,
+    onClickManga: (Long) -> Unit,
+    onContinueReadingClicked: ((LibraryManga) -> Unit)?,
+    onToggleSelection: (LibraryManga) -> Unit,
+    onToggleRangeSelection: (LibraryManga) -> Unit,
+) {
+    val manga = libraryItem.libraryManga.manga
+    MangaListItem(
+        isSelected = manga.id in selection,
+        title = manga.title,
+        coverData = manga.asMangaCover(),
+        badge = {
+            DownloadsBadge(count = libraryItem.badges.downloadCount)
+            UnreadBadge(count = libraryItem.badges.unreadCount)
+            LanguageBadge(
+                isLocal = libraryItem.badges.isLocal,
+                sourceLanguage = libraryItem.badges.sourceLanguage,
+            )
+            LastUpdatedBadge(epochMillis = libraryItem.badges.lastUpdated)
+        },
+        onLongClick = { onToggleRangeSelection(libraryItem.libraryManga) },
+        onClick = {
+            if (selection.isNotEmpty()) {
+                onToggleSelection(libraryItem.libraryManga)
+            } else {
+                onClickManga(manga.id)
+            }
+        },
+        onClickContinueReading = if (onContinueReadingClicked != null && libraryItem.unreadCount > 0) {
+            { onContinueReadingClicked(libraryItem.libraryManga) }
+        } else {
+            null
+        },
+    )
+}
+
+/** 单个网格条目，紧凑/封面网格用 MangaCompactGridItem，松散网格用 MangaComfortableGridItem。 */
+@Composable
+private fun LibraryGridMangaItem(
+    libraryItem: LibraryItem,
+    showTitle: Boolean,
+    comfortable: Boolean,
+    selection: Set<Long>,
+    onClickManga: (Long) -> Unit,
+    onContinueReadingClicked: ((LibraryManga) -> Unit)?,
+    onToggleSelection: (LibraryManga) -> Unit,
+    onToggleRangeSelection: (LibraryManga) -> Unit,
+) {
+    val manga = libraryItem.libraryManga.manga
+    val coverData = manga.asMangaCover()
+    val badgesStart: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        DownloadsBadge(count = libraryItem.badges.downloadCount)
+        UnreadBadge(count = libraryItem.badges.unreadCount)
+    }
+    val badgesEnd: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        LanguageBadge(
+            isLocal = libraryItem.badges.isLocal,
+            sourceLanguage = libraryItem.badges.sourceLanguage,
+        )
+        LastUpdatedBadge(epochMillis = libraryItem.badges.lastUpdated)
+    }
+    val click = {
+        if (selection.isNotEmpty()) {
+            onToggleSelection(libraryItem.libraryManga)
+        } else {
+            onClickManga(manga.id)
+        }
+    }
+    val longClick = { onToggleRangeSelection(libraryItem.libraryManga) }
+    val continueReading = if (onContinueReadingClicked != null && libraryItem.unreadCount > 0) {
+        { onContinueReadingClicked(libraryItem.libraryManga) }
+    } else {
+        null
+    }
+
+    if (comfortable) {
+        MangaComfortableGridItem(
+            isSelected = manga.id in selection,
+            title = manga.title,
+            coverData = coverData,
+            coverBadgeStart = badgesStart,
+            coverBadgeEnd = badgesEnd,
+            onLongClick = longClick,
+            onClick = click,
+            onClickContinueReading = continueReading,
+        )
+    } else {
+        MangaCompactGridItem(
+            isSelected = manga.id in selection,
+            title = manga.title.takeIf { showTitle },
+            coverData = coverData,
+            coverBadgeStart = badgesStart,
+            coverBadgeEnd = badgesEnd,
+            onLongClick = longClick,
+            onClick = click,
+            onClickContinueReading = continueReading,
+        )
+    }
+}
+
+private fun <T> chunked(items: List<T>, size: Int): List<List<T>> =
+    items.chunked(size.coerceAtLeast(1))
 
 /**
  * 分组头吸顶。FastScrollLazyColumn 的 content lambda 是自定义 LazyListScope，
@@ -228,15 +352,18 @@ private fun groupHeaderIndex(
     index: Int,
     collapsedGroups: Set<String>,
     searchQuery: String?,
+    displayMode: LibraryDisplayMode,
+    columns: Int,
 ): Int {
     var absolute = 0
     if (!searchQuery.isNullOrEmpty()) absolute += 1 // 全局搜索项占位
+    val perRow = if (displayMode == LibraryDisplayMode.List) 1 else (if (columns == 0) 3 else columns.coerceAtLeast(1))
     for (i in 0 until index) {
         absolute += 1 // 该组 sticky header
         if (groups[i].key !in collapsedGroups) {
-            absolute += groups[i].items.size
+            val count = groups[i].items.size
+            absolute += if (perRow == 1) count else (count + perRow - 1) / perRow
         }
     }
     return absolute
 }
-

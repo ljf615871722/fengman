@@ -93,9 +93,11 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 
 object HomeScreen : Screen() {
 
-    private val librarySearchEvent = Channel<String>()
-    // V4.3: 从漫画详情长按"在书架"按钮跳到某分类
-    private val openCategoryEvent = Channel<Long>()
+    // CONFLATED：详情页 pop 后 HomeScreen 的收集协程尚未重启，无缓冲 Channel 的 send 会挂起；
+    // 合并通道只保留最新搜索意图，send 永不阻塞（修复标签菜单"搜索书架"点了没反应）。
+    private val librarySearchEvent = Channel<String>(Channel.CONFLATED)
+    // V4.3: 从漫画详情长按"在书架"按钮跳到某分类；同样改 CONFLATED，避免同类 send 挂起。
+    private val openCategoryEvent = Channel<Long>(Channel.CONFLATED)
     private val openTabEvent = Channel<Tab>()
     private val showBottomNavEvent = Channel<Boolean>()
 

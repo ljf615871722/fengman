@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,6 +46,8 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import mihon.icons.materialsymbols.rounded.KeyboardArrowUp
 import mihon.icons.materialsymbols.rounded.Settings
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
 
 /** 悬浮分类导航条停靠位置。 */
 enum class HopperPosition {
@@ -64,49 +72,55 @@ fun CategoryHopper(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     position: HopperPosition = HopperPosition.RIGHT,
+    scrollSignal: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
     val shapes = MaterialTheme.shapes
     val currentLabel = groups.getOrNull(currentIndex) ?: "无分组"
 
-    val alignment = when (position) {
-        HopperPosition.LEFT -> Alignment.TopStart
-        HopperPosition.CENTER -> Alignment.TopCenter
-        HopperPosition.RIGHT -> Alignment.TopEnd
+    var expanded by remember { mutableStateOf(false) }
+
+    // 展开后 3 秒无操作自动收起，避免长期悬浮遮挡书架。
+    LaunchedEffect(expanded) {
+        if (!expanded) return@LaunchedEffect
+        delay(3.seconds)
+        expanded = false
+    }
+
+    // 列表滚动时立即收起：scrollSignal 变化即视为用户正在滚动浏览。
+    LaunchedEffect(scrollSignal) {
+        expanded = false
+    }
+
+    // CENTER 是旧持久化值，统一归到右边缘；不再放屏幕中间挡交互。
+    val edgeAlignment = when (position) {
+        HopperPosition.LEFT -> Alignment.CenterStart
+        HopperPosition.CENTER, HopperPosition.RIGHT -> Alignment.CenterEnd
+    }
+    val handleShape = when (position) {
+        HopperPosition.LEFT -> RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+        else -> RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
     }
 
     Box(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = alignment,
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = edgeAlignment,
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = colors.surfaceContainerHigh.copy(alpha = 0.94f),
-            shadowElevation = 6.dp,
-            tonalElevation = 2.dp,
-            modifier = Modifier.padding(12.dp),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(vertical = 4.dp),
+        if (!expanded) {
+            // 收起态：贴屏幕边缘的小把手，只占一条窄边，中间区域零遮挡。
+            Surface(
+                shape = handleShape,
+                color = colors.surfaceContainerHigh.copy(alpha = 0.9f),
+                shadowElevation = 4.dp,
+                tonalElevation = 1.dp,
+                modifier = Modifier.padding(vertical = 16.dp),
             ) {
-                HopperIconButton(
-                    icon = MaterialSymbols.Rounded.KeyboardArrowUp,
-                    description = "上一组",
-                    onClick = onJumpPrevious,
-                    enabled = currentIndex > 0,
-                )
-
-                // 中间按钮显示当前组序号/名称缩写，点击展开跳转面板。
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .padding(horizontal = 4.dp)
-                        .clip(shapes.medium)
-                        .background(colors.primaryContainer)
-                        .clickable(onClick = onOpenJumpDialog)
+                        .size(width = 44.dp, height = 64.dp)
+                        .clickable { expanded = true }
                         .semantics {
-                            contentDescription = "跳转到分组，当前：$currentLabel"
+                            contentDescription = "展开分组跳转栏，当前：$currentLabel"
                             role = Role.Button
                         },
                     contentAlignment = Alignment.Center,
@@ -115,30 +129,87 @@ fun CategoryHopper(
                         text = if (currentIndex >= 0) (currentIndex + 1).toString() else "0",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = colors.onPrimaryContainer,
+                        color = colors.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                     )
                 }
+            }
+        } else {
+            // 展开态：原完整胶囊，仍在侧边，不向屏幕中央延伸。
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = colors.surfaceContainerHigh.copy(alpha = 0.96f),
+                shadowElevation = 6.dp,
+                tonalElevation = 2.dp,
+                modifier = Modifier.padding(12.dp),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) {
+                    HopperIconButton(
+                        icon = MaterialSymbols.Rounded.KeyboardArrowUp,
+                        description = "上一组",
+                        onClick = {
+                            onJumpPrevious()
+                            expanded = false
+                        },
+                        enabled = currentIndex > 0,
+                    )
 
-                HopperIconButton(
-                    icon = MaterialSymbols.Rounded.KeyboardArrowDown,
-                    description = "下一组",
-                    onClick = onJumpNext,
-                    enabled = currentIndex in 0 until groups.lastIndex,
-                )
+                    // 中间按钮显示当前组序号，点击展开跳转面板。
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .padding(horizontal = 4.dp)
+                            .clip(shapes.medium)
+                            .background(colors.primaryContainer)
+                            .clickable {
+                                onOpenJumpDialog()
+                                expanded = false
+                            }
+                            .semantics {
+                                contentDescription = "跳转到分组，当前：$currentLabel"
+                                role = Role.Button
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (currentIndex >= 0) (currentIndex + 1).toString() else "0",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimaryContainer,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
 
-                HorizontalDivider(
-                    color = colors.outlineVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                )
+                    HopperIconButton(
+                        icon = MaterialSymbols.Rounded.KeyboardArrowDown,
+                        description = "下一组",
+                        onClick = {
+                            onJumpNext()
+                            expanded = false
+                        },
+                        enabled = currentIndex in 0 until groups.lastIndex,
+                    )
 
-                HopperIconButton(
-                    icon = MaterialSymbols.Rounded.Settings,
-                    description = "分组设置",
-                    onClick = onOpenSettings,
-                    small = true,
-                )
+                    HorizontalDivider(
+                        color = colors.outlineVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                    )
+
+                    HopperIconButton(
+                        icon = MaterialSymbols.Rounded.Settings,
+                        description = "分组设置",
+                        onClick = {
+                            onOpenSettings()
+                            expanded = false
+                        },
+                        small = true,
+                    )
+                }
             }
         }
     }

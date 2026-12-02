@@ -92,6 +92,24 @@ class SourcePreferences(
         false,
     )
 
+    // V4.5 全局搜索优化：最近搜索词（新→旧，'|' 分隔，最多 20 条）
+    val globalSearchHistory: Preference<String> = preferenceStore.getString(
+        Preference.appStateKey("global_search_history"),
+        "",
+    )
+
+    // V4.5 全局搜索优化：排序 0=默认 1=结果数 2=源名
+    val globalSearchSortMode: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("global_search_sort_mode"),
+        0,
+    )
+
+    // V4.5 全局搜索优化：按标题跨源合并去重
+    val globalSearchGroupByTitle: Preference<Boolean> = preferenceStore.getBoolean(
+        Preference.appStateKey("global_search_group_by_title"),
+        false,
+    )
+
     val migrationSources: Preference<List<Long>> = preferenceStore.getLongArray("migration_sources", emptyList())
 
     val migrationFlags: Preference<Set<MigrationFlag>> = preferenceStore.getObjectFromInt(
