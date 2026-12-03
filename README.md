@@ -1,5 +1,9 @@
 <div align="center">
 
+<a href="https://github.com/ljf615871722/mihon-fork/releases">
+    <img src="./.github/assets/logo.png" alt="枫漫 logo" title="枫漫 logo" width="80"/>
+</a>
+
 # 枫漫
 
 ### 个人自用漫画阅读器
