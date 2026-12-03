@@ -372,9 +372,17 @@ object HomeScreen : Screen() {
      */
     @Composable
     private fun GlassBottomBar(hazeState: dev.chrisbanes.haze.HazeState) {
-        val capsuleHeight = 64.dp
+        // IT之家风格悬浮胶囊底栏（V4.6.8 修：之前那版在浅色主题下几乎看不见）。
+        // 实测：glassBlur 的 tint 几乎不起作用，底栏颜色基本等于背后页面的模糊色，
+        // 所以浅色页上它就是一块浅色板，玻璃感、悬浮感、选中态全丢了。
+        // 这次底栏分三层叠出来（顺序不能换）：
+        //   底层 glassBlur：只负责磨砂模糊，取页面背后的内容；
+        //   中层深色罩：0.55 的深色半透明，让胶囊在浅色页上也是深色玻璃，
+        //     IT之家的底栏就是深色胶囊，模糊内容从罩子下面透出来；
+        //   顶层 6 个 tab。
+        val capsuleHeight = 72.dp
         val capsuleShape = RoundedCornerShape(capsuleHeight / 2)
-        
+
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
@@ -384,16 +392,10 @@ object HomeScreen : Screen() {
                     .fillMaxWidth()
                     .height(capsuleHeight)
                     .shadow(
-                        elevation = 12.dp,
+                        elevation = 20.dp,
                         shape = capsuleShape,
-                        spotColor = Color.Black.copy(alpha = 0.15f),
-                        ambientColor = Color.Black.copy(alpha = 0.15f)
-                    )
-                    .glassBlur(
-                        hazeState = hazeState,
-                        shape = capsuleShape,
-                        tint = Color(0xFF1E1E24),
-                        blurRadius = 26.dp,
+                        spotColor = Color.Black.copy(alpha = 0.25f),
+                        ambientColor = Color.Black.copy(alpha = 0.25f)
                     )
                     .border(
                         width = 1.dp,
@@ -401,6 +403,27 @@ object HomeScreen : Screen() {
                         shape = capsuleShape
                     ),
             ) {
+                // 底层：磨砂模糊
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassBlur(
+                            hazeState = hazeState,
+                            shape = capsuleShape,
+                            tint = Color(0xFF1E1E24),
+                            blurRadius = 26.dp,
+                        ),
+                )
+                // 中层：深色罩（决定胶囊是深色玻璃）
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Color(0xFF1E1E24).copy(alpha = 0.55f),
+                            capsuleShape,
+                        ),
+                )
+                // 顶层：6 个 tab
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -464,7 +487,7 @@ object HomeScreen : Screen() {
                     Icon(
                         imageVector = tabIcon(tab, selected),
                         contentDescription = tab.options.title,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(28.dp),
                         tint = contentColor,
                     )
                     tabBadge(tab)?.let { badge ->
@@ -480,7 +503,7 @@ object HomeScreen : Screen() {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = tab.options.title,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = contentColor,
