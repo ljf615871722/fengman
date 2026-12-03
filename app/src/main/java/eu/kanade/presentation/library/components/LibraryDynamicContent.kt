@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -48,6 +49,8 @@ fun LibraryDynamicContent(
     contentPadding: PaddingValues,
     currentGroupIndex: Int,
     listState: LazyListState,
+    hasRestoredPosition: Boolean,
+    onPositionRestored: () -> Unit,
     onToggleGroupCollapsed: (String) -> Unit,
     onSortGroup: (String) -> Unit,
     onRefreshGroup: (String) -> Unit,
@@ -84,17 +87,29 @@ fun LibraryDynamicContent(
 
     val safeIndex = currentGroupIndex.coerceIn(0, groups.lastIndex.coerceAtLeast(0))
 
-    // 只有切换分类（safeIndex 变化）时才滚到对应分组的 header。
-    // key 里绝不能加 groups：书架数据每次重发都会产生新的 groups 列表实例
-    // （例如从详情页回来时被看过的漫画数据更新），加了它每次数据刷新都会把
-    // 列表强制拽回该分组 header——这就是「进详情页再出来书架自动往下滑」的根因。
+    // 上一次的 safeIndex：用来区分「页面重建」和「用户切分类」。
+    // LaunchedEffect 在首次组合时也会跑一次——从详情页回来时页面会重建，
+    // 那次绝不能滚动，位置由 listState（已提升到 ViewModel）保持。
+    // V4.6.7 只修了 key，没拦住重建这次，所以 bug 还在。
+    var prevSafeIndex by remember { mutableIntStateOf(-1) }
+
     LaunchedEffect(safeIndex) {
         if (groups.isEmpty()) return@LaunchedEffect
-        val firstVisible = listState.firstVisibleItemIndex
         val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery, displayMode, columns)
-        if (firstVisible != headerIndex) {
-            listState.animateScrollToItem(headerIndex)
+        if (prevSafeIndex == -1) {
+            // 首次组合：只有 ViewModel 也是首次（刚进书架）时才定位到上次的分类；
+            // 从详情页回来重建时不滚动。
+            if (!hasRestoredPosition && listState.firstVisibleItemIndex != headerIndex) {
+                listState.animateScrollToItem(headerIndex)
+            }
+            onPositionRestored()
+        } else if (prevSafeIndex != safeIndex) {
+            // 用户切换分类：滚到对应分组 header。
+            if (listState.firstVisibleItemIndex != headerIndex) {
+                listState.animateScrollToItem(headerIndex)
+            }
         }
+        prevSafeIndex = safeIndex
         onCurrentGroupIndexChanged(safeIndex)
     }
 
