@@ -1,73 +1,72 @@
 <div align="center">
 
-<a href="https://mihon.app">
-    <img src="./.github/assets/logo.png" alt="Mihon logo" title="Mihon logo" width="80"/>
-</a>
+# 枫漫
 
-# Mihon [App](#)
+### 个人自用漫画阅读器
 
-### Full-featured reader
-Discover and read manga, webtoons, comics, and more – easier than ever on your Android device.
+基于 Mihon v0.21.3 的个人 fork，仅供自用。
 
-[![Discord server](https://img.shields.io/discord/1195734228319617024.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/mihon)
-[![GitHub downloads](https://img.shields.io/github/downloads/mihonapp/mihon/total?label=downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://mihon.app/download)
-
-[![CI](https://img.shields.io/github/actions/workflow/status/mihonapp/mihon/build.yml?labelColor=27303D)](https://github.com/mihonapp/mihon/actions/workflows/build_push.yml)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-0877d2?labelColor=27303D)](/LICENSE)
-[![Translation status](https://img.shields.io/weblate/progress/mihon?labelColor=27303D&color=946300)](https://hosted.weblate.org/engage/mihon/)
-
-## Download
-
-[![Mihon Stable](https://img.shields.io/github/release/mihonapp/mihon.svg?maxAge=3600&label=Stable&labelColor=06599d&color=043b69)](https://mihon.app/download)
-[![Mihon Beta](https://img.shields.io/github/v/release/mihonapp/mihon-preview.svg?maxAge=3600&label=Beta&labelColor=2c2c47&color=1c1c39)](https://mihon.app/download)
-
-*Requires Android 8.0 or higher.*
-
-## Features
-
-<div align="left">
-
-* Local reading of content.
-* A configurable reader with multiple viewers, reading directions and other settings.
-* Tracker support: [MangaBaka](https://mangabaka.org), [MyAnimeList](https://myanimelist.net/), [AniList](https://anilist.co/), [Kitsu](https://kitsu.app/), [MangaUpdates](https://mangaupdates.com), [Shikimori](https://shikimori.one), [Bangumi](https://bgm.tv/), and [Hikka](https://hikka.io/) support.
-* Categories to organize your library.
-* Light and dark themes.
-* Schedule updating your library for new chapters.
-* Create backups locally to read offline or to your desired cloud service.
-* Plus much more...
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-0877d2)](./LICENSE)
+[![Release](https://img.shields.io/github/v/release/ljf615871722/mihon-fork?label=Release)](https://github.com/ljf615871722/mihon-fork/releases)
 
 </div>
 
-## Contributing
+## 这是什么
 
-[Code of conduct](./CODE_OF_CONDUCT.md) · [Contributing guide](./CONTRIBUTING.md)
+枫漫是 Mihon 的个人 fork，名字和图标都已换成枫漫，界面和功能按自己的使用习惯改过。只在自己手机上用，不公开分发。
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
+## 下载安装
 
-Before reporting a new issue, take a look at the [FAQ](https://mihon.app/docs/faq/general), the [changelog](https://mihon.app/changelogs/) and the already opened [issues](https://github.com/mihonapp/mihon/issues); if you got any questions, join our [Discord server](https://discord.gg/mihon).
+- 去 [Releases](https://github.com/ljf615871722/mihon-fork/releases) 下载最新版的 APK，例如 `fengman-v4.6.2-arm64-v8a.apk`。
+- 仅支持 arm64-v8a，需要 Android 8.0 或更高。
+- 各版本使用同一固定签名，可直接覆盖安装，不用卸载重装。
 
+当前版本：V4.6.2（versionCode 46）。
 
-### Repositories
+## 功能
 
-[![mihonapp/website - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=website&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/website/)
-[![mihonapp/bitmap.kt - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=bitmap.kt&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/bitmap.kt/)
+Mihon 原有的功能都保留：
 
-### Credits
+- 本地阅读漫画、条漫。
+- 可配置的阅读器：多种阅读模式、阅读方向。
+- 追踪器支持：MangaBaka、MyAnimeList、AniList、Kitsu、MangaUpdates、Shikimori、Bangumi、Hikka。
+- 分类管理书架，定时更新书库。
+- 亮色 / 暗色主题，本地备份。
 
-Thank you to all the people who have contributed!
+Fork 改动：
 
-<a href="https://github.com/mihonapp/mihon/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=mihonapp/mihon" alt="Mihon app contributors" title="Mihon app contributors" width="800"/>
-</a>
+- 应用名改为枫漫，启动图标为深紫底金色 H。
+- 按作者自动分组、动态分组视图（作者 / 标签 / 来源 / 状态 / 语言），不改数据库。
+- 全部分组快速跳转，支持搜索和计数。
+- 液态玻璃底栏和顶栏。
+- 界面标签全部使用中文。
+- 全局搜索优化：跨源合并去重、搜索历史、源状态角标、筛选即时生效。
+- 书架显示模式：紧凑网格 / 舒适网格 / 仅封面 / 列表。
+- 详情页相关推荐、封面取色主题、订阅 Feed、更新列表按来源分组。
+- 检查更新比较修正。
 
-### Disclaimer
+## 扩展源
 
-The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.
+枫漫没有内置扩展商店，扩展仓库地址需手动添加一次：
 
-### License
+```
+https://github.com/keiyoushi/extensions/raw/repo/index.pb
+```
+
+添加方法：浏览 → 扩展 → 添加仓库，粘贴上面的地址，然后搜索安装需要的扩展。
+
+## 声明
+
+本应用不托管任何内容，与内容提供方无任何关联。
+
+## 致谢
+
+感谢 Mihon 开源项目及所有贡献者，本 fork 基于 Mihon v0.21.3 开发。
+
+## License
 
 This fork (the "Fengman" fork) is distributed under the **GNU General Public License v3.0**.
-See [LICENSE](/LICENSE) and [NOTICE](/NOTICE) for the full terms and attribution.
+See [LICENSE](./LICENSE) and [NOTICE](./NOTICE) for the full terms and attribution.
 
 <pre>
 Copyright © 2015 Javier Tomás
@@ -90,6 +89,4 @@ along with this program.  If not, see &lt;https://www.gnu.org/licenses/&gt;.
 
 Portions of this project are derived from Mihon, which is licensed under the
 Apache License, Version 2.0. Those portions remain under their original
-Apache-2.0 terms; see [NOTICE](/NOTICE) for details.
-
-</div>
+Apache-2.0 terms; see [NOTICE](./NOTICE) for details.
