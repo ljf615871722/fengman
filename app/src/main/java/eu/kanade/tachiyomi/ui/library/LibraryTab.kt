@@ -120,8 +120,6 @@ data object LibraryTab : Tab {
                     hasActiveFilters = state.hasActiveFilters,
                     selectedCount = state.selection.size,
                     title = title,
-                    groupingMode = state.groupingMode,
-                    onGroupingModeSelected = viewModel::setGroupingMode,
                     onClickUnselectAll = viewModel::clearSelection,
                     onClickSelectAll = viewModel::selectAll,
                     onClickInvertSelection = viewModel::invertSelection,
@@ -168,7 +166,8 @@ data object LibraryTab : Tab {
                 state.isLoading -> {
                     LoadingScreen(Modifier.padding(contentPadding))
                 }
-                state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters && state.isLibraryEmpty -> {
+                state.searchQuery.isNullOrEmpty() && state.tagFilter.isNullOrEmpty() &&
+                    !state.hasActiveFilters && state.isLibraryEmpty -> {
                     val handler = LocalUriHandler.current
                     EmptyScreen(
                         stringRes = MR.strings.information_empty_library,
@@ -231,6 +230,9 @@ data object LibraryTab : Tab {
                             getItemCountForGroup = { group -> state.getItemCountForGroup(group) },
                             getDisplayMode = { viewModel.getDisplayMode() },
                             getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
+                            // J2K 同款：按标签精确过滤后未见匹配时的空态与返回。
+                            tagGroupNotFound = state.tagGroupNotFound,
+                            onClearTagGroupJump = viewModel::clearTagGroupJump,
                         )
                     } else {
                     LibraryContent(
@@ -269,6 +271,9 @@ data object LibraryTab : Tab {
                         getDisplayMode = { viewModel.getDisplayMode() },
                         getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
                         getItemsForCategory = { viewModel.getItemsForCategory(it) },
+                        // 非长列表视图：标签过滤空态由状态条承载。
+                        tagGroupNotFound = state.tagGroupNotFound,
+                        onClearTagGroupJump = viewModel::clearTagGroupJump,
                     )
                     }
                 }
@@ -343,6 +348,7 @@ data object LibraryTab : Tab {
 
         LaunchedEffect(Unit) {
             launch { queryEvent.receiveAsFlow().collect(viewModel::search) }
+            launch { tagGroupEvent.receiveAsFlow().collectLatest { viewModel.jumpToTagGroup(it) } }
             launch { categoryEvent.receiveAsFlow().collectLatest { viewModel.openCategory(it) } }
             launch { requestSettingsSheetEvent.receiveAsFlow().collectLatest { viewModel.showSettingsDialog() } }
         }
@@ -353,6 +359,10 @@ data object LibraryTab : Tab {
     // 合并通道 send 永不阻塞，只保留最新搜索意图（配合 HomeScreen 的 librarySearchEvent）。
     private val queryEvent = Channel<String>(Channel.CONFLATED)
     suspend fun search(query: String) = queryEvent.send(query)
+
+    // J2K 同款：独立的标签跳分组通道（切 TAG 维度并定位标签组）。
+    private val tagGroupEvent = Channel<String>(Channel.CONFLATED)
+    suspend fun jumpToTagGroup(tag: String) = tagGroupEvent.send(tag)
 
     // V4.3: 从漫画详情长按"在书架"按钮跳到某分类
     // 与 openCategoryEvent 同为两级串联，第二级也改 CONFLATED，避免 send 挂起。

@@ -12,9 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import eu.kanade.presentation.components.TabbedDialog
@@ -37,7 +35,6 @@ import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.components.SortItem
 import tachiyomi.presentation.core.components.TriStateItem
-import tachiyomi.presentation.core.components.SelectItem
 import tachiyomi.presentation.core.components.SettingsItemsPaddings
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -305,40 +302,19 @@ private fun ColumnScope.DisplayPage(
         pref = viewModel.libraryPreferences.categoryNumberOfItems,
     )
 
-    // Fork (personal use): 大书架选项。V4.4 动态分组改造：旧开关改名为一次性整理，
-    // 新增的动态分组维度/沉底/长列表/hopper 开关均为中文硬编码，不新增 i18n key。
+    // Fork (personal use): 大书架选项。书架固定按用户自建分类显示，
+    // 一次性整理只处理没有手动分过类的漫画，按作者名建分类；均为中文硬编码，不新增 i18n key。
     CheckboxItem(
-        label = "按作者一次性整理（旧·写入分类）",
+        label = "按作者一次性整理（写入分类）",
         pref = viewModel.libraryPreferences.autoGroupByAuthor,
     )
     Text(
-        text = "旧版会把作者写入分类；新的动态分组只切换虚拟视图，不改数据库。",
+        text = "只处理没有手动分过类的漫画，按作者名建分类；随时可以关掉。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = SettingsItemsPaddings.Horizontal),
     )
 
-    HeadingItem("动态分组")
-    SelectDynamicSetting(
-        label = "分组维度",
-        options = arrayOf("分类", "作者", "标签", "来源", "状态", "未分组"),
-        selectedIndex = when (viewModel.libraryPreferences.libraryGroupingMode.collectAsState().value) {
-            LibraryPreferences.LibraryGroupingMode.CATEGORY -> 0
-            LibraryPreferences.LibraryGroupingMode.AUTHOR -> 1
-            LibraryPreferences.LibraryGroupingMode.TAG -> 2
-            LibraryPreferences.LibraryGroupingMode.SOURCE -> 3
-            LibraryPreferences.LibraryGroupingMode.STATUS -> 4
-            LibraryPreferences.LibraryGroupingMode.UNGROUPED -> 5
-        },
-        onSelect = { index ->
-            val values = LibraryPreferences.LibraryGroupingMode.entries
-            viewModel.libraryPreferences.libraryGroupingMode.set(values[index])
-        },
-    )
-    CheckboxItem(
-        label = "动态组沉底",
-        pref = viewModel.libraryPreferences.groupedCategoriesAtBottom,
-    )
     CheckboxItem(
         label = "所有分类一个长列表",
         pref = viewModel.libraryPreferences.showAllCategoriesInOneList,
@@ -347,25 +323,5 @@ private fun ColumnScope.DisplayPage(
     CheckboxItem(
         label = "低内存模式（缩小封面缓存）",
         pref = viewModel.libraryPreferences.lowMemoryMode,
-    )
-}
-
-@Composable
-private fun SelectDynamicSetting(
-    label: String,
-    options: Array<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-) {
-    val state = remember { mutableStateOf(selectedIndex) }
-    LaunchedEffect(selectedIndex) { state.value = selectedIndex }
-    SelectItem(
-        label = label,
-        options = options,
-        selectedIndex = state.value,
-        onSelect = { index ->
-            state.value = index
-            onSelect(index)
-        },
     )
 }

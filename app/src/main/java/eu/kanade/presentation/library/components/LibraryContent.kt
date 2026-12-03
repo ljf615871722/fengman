@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +57,9 @@ fun LibraryContent(
     // 以下为新增的可选参数：默认关闭，不改变现有调用方行为
     enableDragSort: Boolean = false,
     onReorder: ((Int, Int) -> Unit)? = null,
+    // J2K 同款：跳标签分组未找到时的空态与返回（带默认值兼容旧调用）。
+    tagGroupNotFound: Boolean = false,
+    onClearTagGroupJump: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier.padding(
@@ -121,6 +127,13 @@ fun LibraryContent(
             )
         }
 
+        // J2K 同款：跳标签分组未找到时显示专门空态并跳过 pager。
+        if (tagGroupNotFound) {
+            TagGroupNotFoundBanner(
+                onBack = onClearTagGroupJump,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
         Box(modifier = Modifier.fillMaxSize()) {
             PullRefresh(
                 refreshing = isRefreshing,
@@ -193,9 +206,41 @@ fun LibraryContent(
                 }
             }
         }
+        } // if (tagGroupNotFound) else
 
         LaunchedEffect(pagerState.currentPage) {
             onChangeCurrentPage(pagerState.currentPage)
+        }
+    }
+}
+
+/**
+ * J2K 同款：按标签精确过滤但未找到匹配漫画时的空态提示与一键返回。
+ * 与 [LibraryDynamicContent] 共用语义，颜色全部走 colorScheme。
+ */
+@Composable
+internal fun TagGroupNotFoundBanner(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(16.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "未找到匹配当前筛选的内容",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "书架里没有带这个标签的漫画",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        TextButton(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) {
+            Text(text = "返回书架")
         }
     }
 }

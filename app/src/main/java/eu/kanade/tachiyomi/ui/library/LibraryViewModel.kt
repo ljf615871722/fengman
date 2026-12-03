@@ -73,7 +73,6 @@ import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.library.service.LibraryPreferences.HopperPosition as DomainHopperPosition
-import tachiyomi.domain.library.service.LibraryPreferences.LibraryGroupingMode as DomainGroupingMode
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
@@ -135,6 +134,10 @@ class LibraryViewModel(
 
     private val searchQuery = MutableStateFlow<String?>(null)
 
+    // J2K 同款：点详情标签 → 按标签精确过滤书架（保持自建分类分组）。
+    // 空态由 tagFilter + 过滤结果在 state 中派生，无需独立 flow。
+    private val tagFilter = MutableStateFlow<String?>(null)
+
     private val selection = MutableStateFlow(emptySet</* Manga */ Long>())
 
     private val dialog = MutableStateFlow<Dialog?>(null)
@@ -148,10 +151,7 @@ class LibraryViewModel(
     // 不进入顶层 combine，避免触及 Kotlin 1.11.0 的 5 flow 上限。
     private val hiddenCategoryIds = MutableStateFlow(libraryPreferences.hiddenCategoryIds.get())
 
-    // 动态分组：维度与折叠集合是内存态，偏好变化后立即同步；切维度时索引归零。
-    private val groupingMode = MutableStateFlow(
-        libraryPreferences.libraryGroupingMode.get().toUi(),
-    )
+    // 书架固定按用户自建分类（CATEGORY）分组；折叠集合保留。
     private val collapsedGroupKeys = MutableStateFlow(libraryPreferences.collapsedGroupKeys.get())
 
     private val displayPreferences = combine(
@@ -189,30 +189,32 @@ class LibraryViewModel(
 
     // Shared separately so search, selection and dialog changes still reach [state] before the
     // first query result
-    // 动态分组：kotlinx.coroutines 的 combine 具名重载最多 5 个 flow，
-    // 这里把 8 路输入打包成 5 路（两个 Triple），避免超出重载上限导致编译失败。
+    // kotlinx.coroutines 的 combine 具名重载最多 5 个 flow，
+    // 这里把多路输入打包成 5 路（一个 Pair + 一个 Triple），避免超出重载上限导致编译失败。
     private val library = combine(
-        searchQuery.debounce(0.25.seconds),
+        combine(searchQuery.debounce(0.25.seconds), tagFilter, ::Pair),
         getCategories.subscribe(),
         getFavoritesFlow(),
         combine(tracks, getTrackingFiltersFlow(), getLibraryItemPreferencesFlow(), ::Triple),
-        combine(
-            groupingMode,
-            collapsedGroupKeys,
-            libraryPreferences.groupedCategoriesAtBottom.changes(),
-            ::Triple,
-        ),
-    ) { searchQuery, categories, favorites, (tracksMap, trackingFilters, itemPreferences), (mode, collapsed, atBottom) ->
+        collapsedGroupKeys,
+    ) { (searchQuery, tagFilter), categories, favorites, (tracksMap, trackingFilters, itemPreferences), collapsed ->
         val showSystemCategory = favorites.any { it.libraryManga.categories.contains(0) }
-        val filteredFavorites = favorites
-            .applyFilters(tracksMap, trackingFilters, itemPreferences)
+        // 书架固定按用户自建分类分组；点标签只做精确标签过滤，仍落在分类分桶里。
+        val baseItems = favorites.applyFilters(tracksMap, trackingFilters, itemPreferences)
+        val filteredFavorites = baseItems
             .let { libraryItems ->
-                if (searchQuery.isNullOrEmpty()) {
-                    libraryItems
-                } else {
+                var result = libraryItems
+                if (!searchQuery.isNullOrEmpty()) {
                     val queryNode = QueryNode.from(searchQuery)
-                    libraryItems.filter { queryNode.matches(it) }
+                    result = result.filter { queryNode.matches(it) }
                 }
+                if (!tagFilter.isNullOrBlank()) {
+                    val target = tagFilter.trim()
+                    result = result.filter { item ->
+                        item.libraryManga.manga.genre?.any { it.equals(target, ignoreCase = true) } == true
+                    }
+                }
+                result
             }
 
         val data = LibraryData(
@@ -224,14 +226,14 @@ class LibraryViewModel(
             loggedInTrackerIds = trackingFilters.keys,
         )
 
-        // 动态分组只构建内存视图：原分类分桶保留，额外产出按当前维度的虚拟组。
+        // 分类分组：原分类分桶保留，空分类是否显示沿用既有偏好。
         val dynamicGroups = LibraryDynamicGrouping.build(
             items = filteredFavorites,
-            mode = mode,
+            mode = LibraryGroupingMode.CATEGORY,
             categories = categories,
             collapsedGroupKeys = collapsed,
-            dynamicGroupsAtBottom = atBottom,
-            includeEmptyCategories = mode == LibraryGroupingMode.CATEGORY,
+            dynamicGroupsAtBottom = true,
+            includeEmptyCategories = true,
         )
 
         // Fork (personal use, V2): 数据变化使排序缓存失效。
@@ -244,36 +246,39 @@ class LibraryViewModel(
                     showSystemCategory = showSystemCategory,
                     hiddenCategoryIds = hiddenCategoryIds.value,
                 ),
-            mode = mode,
             groups = dynamicGroups,
         )
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
 
-    // 动态分组：6 路输入打包成 4 路（末三个合成一个 Triple），避免超出 combine 5 参上限。
+    // 6 路输入打包成 4 路（嵌套 Pair/Triple），避免超出 combine 5 参上限。
     val state: StateFlow<State> = combine(
         library,
-        combine(searchQuery, selection, dialog, ::Triple),
-        combine(activeCategoryIndex, displayPreferences, hasActiveFilters, ::Triple),
+        // 标签过滤与搜索/选择/弹窗一起打包（嵌套 Pair，避免超出 combine 5 参上限）。
         combine(
-            groupingMode,
-            collapsedGroupKeys,
-            // 6 路输入打包：排序覆盖与 hopper 位置合成 Pair，仍走 ::Triple。
-            combine(groupSortOverrides, libraryPreferences.hopperPosition.changes()) { overrides, hopper ->
-                overrides to hopper
-            },
-            ::Triple,
+            combine(searchQuery, selection, ::Pair),
+            combine(dialog, tagFilter, ::Pair),
+            ::Pair,
         ),
-    ) { library, searchState, indexState, groupingState ->
-        // lambda 参数不支持嵌套解构，解构移到函数体内用 val 完成。
-        val (searchQuery, selection, dialog) = searchState
+        combine(activeCategoryIndex, displayPreferences, hasActiveFilters, ::Triple),
+        // 折叠集合必须直接进 state：CATEGORY 模式下 library.build 不因折叠改变分组内容，
+        // 若只靠 library 间接带出，点箭头不会触发 state 重算，折叠/展开就没反应。
+        combine(groupSortOverrides, libraryPreferences.hopperPosition.changes(), collapsedGroupKeys, ::Triple),
+    ) { library, searchState, indexState, sortAndHopper ->
+        // lambda 参数不支持嵌套解构，解构移到函数体内用 val 完成（Kotlin 解构不支持嵌套 pattern）。
+        val (searchAndSelection, dialogAndFilter) = searchState
+        val (searchQuery, selection) = searchAndSelection
+        val (dialog, tagFilter) = dialogAndFilter
         val (activeCategoryIndex, display, hasActiveFilters) = indexState
-        val (mode, collapsed, sortAndHopper) = groupingState
-        val (overrides, hopperPosition) = sortAndHopper
+        val (overrides, hopperPosition, collapsedGroupKeys) = sortAndHopper
+        // 空态派生：正在按标签过滤但一个都没筛到。
+        val tagGroupNotFound = !tagFilter.isNullOrBlank() && library?.data?.favorites?.isEmpty() == true
         State(
             isLoading = library == null,
             searchQuery = searchQuery,
+            tagFilter = tagFilter,
+            tagGroupNotFound = tagGroupNotFound,
             selection = selection,
             hasActiveFilters = hasActiveFilters,
             showCategoryTabs = display.showCategoryTabs,
@@ -283,9 +288,8 @@ class LibraryViewModel(
             libraryData = library?.data ?: LibraryData(),
             activeCategoryIndex = activeCategoryIndex,
             groupedFavorites = library?.groupedFavorites.orEmpty(),
-            groupingMode = library?.mode ?: mode,
             displayedGroups = library?.groups.orEmpty(),
-            collapsedGroups = collapsed,
+            collapsedGroups = collapsedGroupKeys,
             hopperPosition = hopperPosition,
             groupSortOverrides = overrides,
         )
@@ -301,7 +305,6 @@ class LibraryViewModel(
     private data class Library(
         val data: LibraryData,
         val groupedFavorites: Map<Category, List</* LibraryItem */ Long>>,
-        val mode: LibraryGroupingMode,
         val groups: List<LibraryGroup>,
     )
 
@@ -1079,7 +1082,27 @@ class LibraryViewModel(
     }
 
     fun search(query: String?) {
+        // 手动文本搜索时清掉标签过滤，避免两套筛选叠加。
+        tagFilter.update { null }
         searchQuery.update { query }
+    }
+
+    /**
+     * J2K 同款：点详情标签 → 跳书架按该标签精确过滤（仍按用户自建分类分组）。
+     * 过滤在 library flow 中做，找不到匹配时由 state 派生空态提示。
+     * 再点同一标签可重新进入；点其它标签替换过滤条件。
+     */
+    fun jumpToTagGroup(tag: String?) {
+        if (tag.isNullOrBlank()) return
+        searchQuery.update { null }
+        tagFilter.update { tag.trim() }
+        // 过滤后可能落在任意分类，重置到第一个分类避免停在前一次的空分类页。
+        activeCategoryIndex.update { 0 }
+    }
+
+    /** 清除标签过滤空态，返回完整书架。 */
+    fun clearTagGroupJump() {
+        tagFilter.update { null }
     }
 
     fun updateActiveCategoryIndex(index: Int) {
@@ -1088,7 +1111,6 @@ class LibraryViewModel(
         // and would still hold the previous index at this point.
         val lastIndex = state.value.displayedCategories.lastIndex.coerceAtLeast(0)
         libraryPreferences.lastUsedCategory.set(index.coerceIn(0, lastIndex))
-        // 按维度分别记住上次位置；切维度后由 setGroupingMode 重置为 0。
         libraryPreferences.lastUsedGroupIndex.set(index.coerceIn(0, lastIndex))
     }
 
@@ -1098,19 +1120,9 @@ class LibraryViewModel(
         updateActiveCategoryIndex(if (index >= 0) index else 0)
     }
 
-    // ---------- 动态分组新增接口 ----------
+    // ---------- 分组折叠/排序接口 ----------
 
-    /** 切换分组维度：重置当前组索引，并把维度持久化。 */
-    fun setGroupingMode(mode: LibraryGroupingMode) {
-        if (groupingMode.value == mode) return
-        groupingMode.update { mode }
-        libraryPreferences.libraryGroupingMode.set(mode.toDomain())
-        activeCategoryIndex.update { 0 }
-        libraryPreferences.lastUsedCategory.set(0)
-        libraryPreferences.lastUsedGroupIndex.set(0)
-    }
-
-    /** 折叠/展开指定分组（按 key 持久化，跨维度互不覆盖）。 */
+    /** 折叠/展开指定分组（按 key 持久化）。 */
     fun toggleGroupCollapsed(key: String) {
         val updated = collapsedGroupKeys.value.toMutableSet().apply {
             if (!add(key)) remove(key)
@@ -1245,6 +1257,9 @@ class LibraryViewModel(
         val isInitialized: Boolean = false,
         val isLoading: Boolean = true,
         val searchQuery: String? = null,
+        // J2K 同款：点标签按标签精确过滤（保持自建分类分组），空态由过滤结果派生。
+        val tagFilter: String? = null,
+        val tagGroupNotFound: Boolean = false,
         val selection: Set</* Manga */ Long> = setOf(),
         val hasActiveFilters: Boolean = false,
         val showCategoryTabs: Boolean = false,
@@ -1252,8 +1267,7 @@ class LibraryViewModel(
         val showMangaContinueButton: Boolean = false,
         val dialog: Dialog? = null,
         val libraryData: LibraryData = LibraryData(),
-        // 动态分组新增的公开状态字段（原字段声明保持逐字不变）。
-        val groupingMode: LibraryGroupingMode = LibraryGroupingMode.CATEGORY,
+        // 分组视图相关公开状态字段。
         val displayedGroups: List<LibraryGroup> = emptyList(),
         val collapsedGroups: Set<String> = emptySet(),
         val hopperPosition: DomainHopperPosition = DomainHopperPosition.RIGHT,
@@ -1317,25 +1331,7 @@ class LibraryViewModel(
             }
             return LibraryToolbarTitle(title, count)
         }
+
     }
-}
-
-/** app 层与 domain 层枚举互转（值一一对应）。 */
-private fun DomainGroupingMode.toUi(): LibraryGroupingMode = when (this) {
-    DomainGroupingMode.CATEGORY -> LibraryGroupingMode.CATEGORY
-    DomainGroupingMode.AUTHOR -> LibraryGroupingMode.AUTHOR
-    DomainGroupingMode.TAG -> LibraryGroupingMode.TAG
-    DomainGroupingMode.SOURCE -> LibraryGroupingMode.SOURCE
-    DomainGroupingMode.STATUS -> LibraryGroupingMode.STATUS
-    DomainGroupingMode.UNGROUPED -> LibraryGroupingMode.UNGROUPED
-}
-
-private fun LibraryGroupingMode.toDomain(): DomainGroupingMode = when (this) {
-    LibraryGroupingMode.CATEGORY -> DomainGroupingMode.CATEGORY
-    LibraryGroupingMode.AUTHOR -> DomainGroupingMode.AUTHOR
-    LibraryGroupingMode.TAG -> DomainGroupingMode.TAG
-    LibraryGroupingMode.SOURCE -> DomainGroupingMode.SOURCE
-    LibraryGroupingMode.STATUS -> DomainGroupingMode.STATUS
-    LibraryGroupingMode.UNGROUPED -> DomainGroupingMode.UNGROUPED
 }
 

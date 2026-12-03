@@ -144,19 +144,6 @@ class LibraryPreferences(
 
     val categoryNumberOfItems: Preference<Boolean> = preferenceStore.getBoolean("display_number_of_items", false)
 
-    // 动态分组：维度持久化使用枚举 name（CATEGORY/AUTHOR/TAG/SOURCE/STATUS/UNGROUPED）。
-    // domain 层不能依赖 app 层枚举，这里保留同名枚举，UI 层按 name 做转换。
-    val libraryGroupingMode: Preference<LibraryGroupingMode> = preferenceStore.getEnum(
-        "library_grouping_mode",
-        LibraryGroupingMode.CATEGORY,
-    )
-
-    /** 动态虚拟组沉到底部；默认开启。 */
-    val groupedCategoriesAtBottom: Preference<Boolean> = preferenceStore.getBoolean(
-        "library_grouped_categories_at_bottom",
-        true,
-    )
-
     /** 所有分类放进一个长列表（而非分页）；默认开启。 */
     val showAllCategoriesInOneList: Preference<Boolean> = preferenceStore.getBoolean(
         "library_show_all_categories_in_one_list",
@@ -314,16 +301,6 @@ class LibraryPreferences(
         ToggleBookmark,
         Download,
         Disabled,
-    }
-
-    /** 动态书架分组维度，与 app 层 LibraryGroupingMode 逐项同名。 */
-    enum class LibraryGroupingMode {
-        CATEGORY,
-        AUTHOR,
-        TAG,
-        SOURCE,
-        STATUS,
-        UNGROUPED,
     }
 
     /** Hopper 悬浮按钮停靠位置。 */

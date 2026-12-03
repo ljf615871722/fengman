@@ -147,14 +147,18 @@ class MangaScreen(
                 }
             },
             onTagSearch = { scope.launch { performGenreSearch(navigator, it, viewModel.source!!) } },
-            // 标签菜单"搜索书架"：先 pop 关掉详情页，再把标签作为 genre: 字段查询发到书架。
-            // 用 genre:"标签" 走精确标签过滤（LibraryViewModel 的 QueryNode GENRE 分支），
-            // 而不是裸词跨全字段文本搜索；引号包裹兼容含空格/特殊字符的标签。
-            // HomeScreen/LibraryTab 的事件通道已改 CONFLATED，send 不再因收集协程未就绪而挂起。
+            // J2K 同款：标签菜单"搜索书架"回到书架，按该标签精确过滤（仍按用户自建分类分组）。
+            // 从图源列表进详情时栈是 [书架 → 图源列表 → 详情]，只 pop 一次图源页仍盖在书架上，
+            // 因此若上一屏是 BrowseSourceScreen 需再 pop 一次（照 performSearch 的逐层弹栈范式）。
+            // 事件通道已改 CONFLATED，send 不会因收集协程未就绪而挂起。
             onLibraryTagSearch = { tag ->
                 scope.launch {
+                    val previous = navigator.items.getOrNull(navigator.size - 2)
                     navigator.pop()
-                    HomeScreen.search("genre:\"$tag\"")
+                    if (previous is BrowseSourceScreen) {
+                        navigator.pop()
+                    }
+                    HomeScreen.jumpToTagGroup(tag)
                 }
             },
             // V4.4: 长按标签走全局搜索；同样先 pop 再 push，避免详情页盖在 HomeScreen 上时 channel 发送挂起

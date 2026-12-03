@@ -96,6 +96,8 @@ object HomeScreen : Screen() {
     // CONFLATED：详情页 pop 后 HomeScreen 的收集协程尚未重启，无缓冲 Channel 的 send 会挂起；
     // 合并通道只保留最新搜索意图，send 永不阻塞（修复标签菜单"搜索书架"点了没反应）。
     private val librarySearchEvent = Channel<String>(Channel.CONFLATED)
+    // J2K 同款：点标签跳书架「标签」分组视图并定位该标签组，独立于普通搜索通道。
+    private val libraryTagGroupEvent = Channel<String>(Channel.CONFLATED)
     // V4.3: 从漫画详情长按"在书架"按钮跳到某分类；同样改 CONFLATED，避免同类 send 挂起。
     private val openCategoryEvent = Channel<Long>(Channel.CONFLATED)
     private val openTabEvent = Channel<Tab>()
@@ -280,6 +282,13 @@ object HomeScreen : Screen() {
                     librarySearchEvent.receiveAsFlow().collectLatest {
                         goToLibraryTab()
                         LibraryTab.search(it)
+                    }
+                }
+                launch {
+                    // J2K 同款：切到书架并跳到「标签」分组视图定位该标签组
+                    libraryTagGroupEvent.receiveAsFlow().collectLatest {
+                        goToLibraryTab()
+                        LibraryTab.jumpToTagGroup(it)
                     }
                 }
                 launch {
@@ -541,6 +550,11 @@ object HomeScreen : Screen() {
 
     suspend fun search(query: String) {
         librarySearchEvent.send(query)
+    }
+
+    // J2K 同款：跳到书架「标签」分组视图并定位该标签组
+    suspend fun jumpToTagGroup(tag: String) {
+        libraryTagGroupEvent.send(tag)
     }
 
     // V4.3: 跳到书架的指定分类

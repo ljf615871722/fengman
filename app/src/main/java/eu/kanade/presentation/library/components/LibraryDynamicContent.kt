@@ -61,12 +61,18 @@ fun LibraryDynamicContent(
     getItemCountForGroup: (LibraryGroup) -> Int?,
     getDisplayMode: () -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
+    // J2K 同款：按标签精确过滤后未见匹配时的空态与返回（带默认值兼容旧调用）。
+    tagGroupNotFound: Boolean = false,
+    onClearTagGroupJump: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
 
-    val displayMode by getDisplayMode()
+    // 必须 remember：getDisplayMode() 每次调用都会 new 一个 PreferenceMutableState
+    // 并注册一条 changes() 订阅。不缓存会让 state 实例在重组间漂移、订阅丢失，
+    // 导致切换「松散网格 / 封面网格」后偏好已变但排版不刷新。
+    val displayMode by remember { getDisplayMode() }
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val columns by if (displayMode != LibraryDisplayMode.List) {
@@ -78,7 +84,7 @@ fun LibraryDynamicContent(
 
     val safeIndex = currentGroupIndex.coerceIn(0, groups.lastIndex.coerceAtLeast(0))
 
-    // 索引变化时滚到对应分组（外部切维度均走这里）。
+    // 索引变化时滚到对应分组（切分类/刷新后保持位置）。
     LaunchedEffect(safeIndex, groups) {
         if (groups.isEmpty()) return@LaunchedEffect
         val firstVisible = listState.firstVisibleItemIndex
@@ -112,6 +118,17 @@ fun LibraryDynamicContent(
                     end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
                 ),
             ) {
+                // J2K 同款：按标签过滤后没有匹配漫画时显示专门空态，跳过分组渲染。
+                if (tagGroupNotFound) {
+                    item(key = "tag_group_not_found") {
+                        TagGroupNotFoundBanner(
+                            onBack = onClearTagGroupJump,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    return@FastScrollLazyColumn
+                }
+
                 if (!searchQuery.isNullOrEmpty()) {
                     item {
                         GlobalSearchItem(

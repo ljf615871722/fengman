@@ -57,17 +57,9 @@ object LibraryDynamicGrouping {
                 emptyLabel = UNKNOWN_AUTHOR,
                 keyPrefix = "author",
             )
-            LibraryGroupingMode.TAG -> buildKeyedGroups(
-                items = items,
-                keyOf = { item ->
-                    item.libraryManga.manga.genre
-                        ?.firstOrNull { tag -> tag.isNotBlank() }
-                        ?.trim()
-                        ?.takeIf { it.isNotEmpty() }
-                },
-                emptyLabel = NO_TAG,
-                keyPrefix = "tag",
-            )
+            // J2K 同款：TAG 维度按「每个标签」建组（一本书可进多个标签组），
+            // 这样从详情点任意位置的标签都能定位到对应分组，而非只按第一个标签建组。
+            LibraryGroupingMode.TAG -> buildTagGroups(items = items)
             LibraryGroupingMode.SOURCE -> buildKeyedGroups(
                 items = items,
                 keyOf = { it.sourceName.takeIf { it.isNotBlank() } },
@@ -161,6 +153,36 @@ object LibraryDynamicGrouping {
             emptyList()
         }
         return known + system + ungrouped
+    }
+
+    /**
+     * J2K 同款标签分组：每本书的 genre 列表里每个非空标签都各建一组，
+     * 同一本书会出现在它所有的标签分组下（虚拟视图，不改数据库、不动手建分类）。
+     * 无标签的书进 NO_TAG 组。
+     */
+    private fun buildTagGroups(items: List<LibraryItem>): List<LibraryGroup> {
+        val buckets = linkedMapOf<String, MutableList<LibraryItem>>()
+        items.forEach { item ->
+            val tags = item.libraryManga.manga.genre
+                ?.mapNotNull { tag -> tag.trim().takeIf { it.isNotEmpty() } }
+                .orEmpty()
+            if (tags.isEmpty()) {
+                buckets.getOrPut(NO_TAG) { mutableListOf() }.add(item)
+            } else {
+                // 去重：同一本书同一标签只进一次。
+                tags.distinctBy { it.lowercase() }.forEach { tag ->
+                    buckets.getOrPut(tag) { mutableListOf() }.add(item)
+                }
+            }
+        }
+        return buckets.map { (label, bucket) ->
+            LibraryGroup(
+                key = "tag:$label",
+                label = label,
+                items = bucket,
+                isDynamic = true,
+            )
+        }
     }
 
     private fun buildKeyedGroups(
