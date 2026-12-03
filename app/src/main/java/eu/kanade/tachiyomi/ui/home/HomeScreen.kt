@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.TravelExplore
@@ -32,7 +34,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.RssFeed
 import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +55,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -251,7 +254,7 @@ object HomeScreen : Screen() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(bottom = 56.dp)
+                                .padding(bottom = 80.dp)
                                 .hazeSource(glassHazeState)
                                 .nestedScroll(bottomBarScrollConnection),
                         ) {
@@ -265,9 +268,10 @@ object HomeScreen : Screen() {
                                 androidx.compose.animation.slideOutVertically { it },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 24.dp),
+                                .padding(horizontal = 14.dp)
+                                .padding(bottom = 12.dp),
                         ) {
-                            GlassBottomBar()
+                            GlassBottomBar(glassHazeState)
                         }
                     }
                 }
@@ -364,42 +368,45 @@ object HomeScreen : Screen() {
     }
 
     /**
-     * Fork (personal use, V4): BiliPai-style floating bottom bar, phones only.
-     *
-     * Faithful port of BiliPai's AppNavigationBottomChrome / FrostedBottomBar:
-     * an OPAQUE surface-colour capsule (56dp tall, 28dp radius, 24dp bottom
-     * inset), filled/outline Material icons with a 49dp rounded selected
-     * indicator. The old glassLiquid version refracted the cover grid into
-     * grey/white bands; the opaque shell matches the reference exactly.
-     * Tablets keep the navigation rail above.
+     * IT之家风格悬浮胶囊底栏
      */
     @Composable
-    private fun GlassBottomBar() {
-        // Fork V4.1: geometry copied from BiliPai's resolveBiliPaiFloatingBottomBarWidth:
-        //   preferred = itemWidth(76dp) * count + contentPadding(12dp) * 2
-        //   widthCap  = container - minEdgePadding(20dp) * 2
-        //   width     = min(preferred, widthCap)
-        // The V4.0 build only had `.width(404dp).widthIn(max = 340dp)`; width() fixes the
-        // constraints first, so widthIn could never shrink it and the bar was pinned to the
-        // full window width with the rounded ends sliced off by the screen edges.
+    private fun GlassBottomBar(hazeState: dev.chrisbanes.haze.HazeState) {
+        val capsuleHeight = 64.dp
+        val capsuleShape = RoundedCornerShape(capsuleHeight / 2)
+        
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            val dockWidth = minOf(76.dp * TABS.size + 24.dp, maxWidth - 40.dp)
-            // 枫漫 V4.2「墨卷」：方角白底 + 1.5dp 墨线描边，彻底去掉选中块阴影/胶囊底，
-            // 真机不再出现用户指出的"正方块阴影"。
             Box(
                 modifier = Modifier
-                    .width(dockWidth)
-                    .height(56.dp)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.5.dp, MaterialTheme.colorScheme.onSurface),
+                    .fillMaxWidth()
+                    .height(capsuleHeight)
+                    .shadow(
+                        elevation = 12.dp,
+                        shape = capsuleShape,
+                        spotColor = Color.Black.copy(alpha = 0.15f),
+                        ambientColor = Color.Black.copy(alpha = 0.15f)
+                    )
+                    .glassBlur(
+                        hazeState = hazeState,
+                        shape = capsuleShape,
+                        tint = Color(0xFF1E1E24),
+                        blurRadius = 26.dp,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.15f),
+                        shape = capsuleShape
+                    ),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TABS.fastForEach { tab ->
                         GlassBottomBarItem(
@@ -414,7 +421,6 @@ object HomeScreen : Screen() {
         }
     }
 
-    /** BiliPai source: selected = Icons.Filled.*, unselected = Icons.Outlined.* (L5653-5658). */
     @Composable
     private fun tabIcon(tab: eu.kanade.presentation.util.Tab, selected: Boolean): androidx.compose.ui.graphics.vector.ImageVector = when (tab) {
         LibraryTab -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
@@ -435,14 +441,11 @@ object HomeScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
         val selected = tabNavigator.current::class == tab::class
-        // BiliPai colors (L4743-4748): selected icon/text = accent (themePrimary),
-        // unselected = secondaryText (onSurfaceVariant).
-        val selectedColor = MaterialTheme.colorScheme.primary
-        val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+        
+        val selectedColor = Color(0xFFC9B8F0)
+        val unselectedColor = Color(0xFFAAAAAA)
         val contentColor = if (selected) selectedColor else unselectedColor
-        // BiliPai item slot: the 49dp indicator is a background layer, the icon+label
-        // stack is centred on top of it. V4.0 put the indicator inside the Column, so
-        // 49dp + label (~14dp) exceeded the 56dp shell and the labels were clipped away.
+
         Box(
             modifier = modifier.clickable {
                 if (!selected) {
@@ -453,16 +456,6 @@ object HomeScreen : Screen() {
             },
             contentAlignment = Alignment.Center,
         ) {
-            // 墨卷选中态：顶部 3dp 朱砂细线，不做任何色块/阴影/胶囊底。
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
