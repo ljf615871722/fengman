@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -50,7 +51,9 @@ fun FeedScreen(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
+    // Feed 是少数没有用 Scaffold 的 tab（首页外层刻意不套 Scaffold 以保留玻璃底栏模糊效果），
+    // 状态栏 inset 必须由页面自己处理，否则标题会顶到状态栏 / 灵动岛。
+    Box(modifier = modifier.fillMaxSize().statusBarsPadding()) {
         when {
             state.isLoading && state.latest.isEmpty() && state.updating.isEmpty() -> {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
