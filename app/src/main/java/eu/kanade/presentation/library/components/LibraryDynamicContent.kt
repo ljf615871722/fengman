@@ -96,20 +96,24 @@ fun LibraryDynamicContent(
     LaunchedEffect(safeIndex) {
         if (groups.isEmpty()) return@LaunchedEffect
         val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery, displayMode, columns)
+        // 先落标记再滚动：animateScrollToItem 是挂起调用，中途被取消
+        // （比如用户还没等定位完就点进详情页）也不能让返回时再滚一次。
+        // （DeepSeek review 2026-12-04：原来标记写在动画之后，取消就丢了。）
+        val shouldScroll: Boolean
         if (prevSafeIndex == -1) {
             // 首次组合：只有 ViewModel 也是首次（刚进书架）时才定位到上次的分类；
             // 从详情页回来重建时不滚动。
-            if (!hasRestoredPosition && listState.firstVisibleItemIndex != headerIndex) {
-                listState.animateScrollToItem(headerIndex)
-            }
+            shouldScroll = !hasRestoredPosition
+            prevSafeIndex = safeIndex
             onPositionRestored()
-        } else if (prevSafeIndex != safeIndex) {
+        } else {
             // 用户切换分类：滚到对应分组 header。
-            if (listState.firstVisibleItemIndex != headerIndex) {
-                listState.animateScrollToItem(headerIndex)
-            }
+            shouldScroll = prevSafeIndex != safeIndex
+            prevSafeIndex = safeIndex
         }
-        prevSafeIndex = safeIndex
+        if (shouldScroll && listState.firstVisibleItemIndex != headerIndex) {
+            listState.animateScrollToItem(headerIndex)
+        }
         onCurrentGroupIndexChanged(safeIndex)
     }
 
