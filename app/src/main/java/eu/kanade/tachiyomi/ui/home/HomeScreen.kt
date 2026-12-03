@@ -6,10 +6,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CollectionsBookmark
@@ -31,6 +28,7 @@ import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.RssFeed
 import androidx.compose.material.icons.outlined.TravelExplore
@@ -55,8 +53,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -93,6 +93,20 @@ import soup.compose.material.motion.animation.materialFadeThroughIn
 import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
+
+// ── 枫漫 V4.7 品牌紫 / 玻璃底栏调色板（底栏是固定深色玻璃，所以用固定色，
+//    不跟随可选主题，保证任何主题下底栏选中态都是同一个“枫漫紫”）────────────
+/** 胶囊玻璃底色：近黑紫，让胶囊在米色页面上仍然是“深色玻璃”而不是灰板 */
+private val GlassPillSurface = Color(0xFF17131F)
+/** 选中态：老板定的浅紫，在 80% 深色玻璃上对比 ≈ 8:1，肉眼一眼可辨 */
+private val GlassPillSelected = Color(0xFFC9B8F0)
+/** 选中态底衬：中紫，给选中项一个“亮块”，不用只靠文字颜色 */
+private val GlassPillSelectedContainer = Color(0xFF7C5CD6)
+/** 未选中：白 72%，在深色玻璃上清楚但不抢戏 */
+private val GlassPillUnselected = Color(0xFFFFFFFF).copy(alpha = 0.72f)
+/** 徽章：浅紫底 + 深紫字，深浅主题下底栏都一样清楚 */
+private val GlassBadgeContainer = Color(0xFFC9B8F0)
+private val GlassBadgeContent = Color(0xFF2A1160)
 
 object HomeScreen : Screen() {
 
@@ -246,15 +260,16 @@ object HomeScreen : Screen() {
                     // nothing to blur. Instead the tab content fills the
                     // whole window (inner screens handle their own status-
                     // bar insets) and the glass bar floats over it. The
-                    // 56dp bottom inset leaves ~24dp of content peeking
-                    // out from under the pill while the last row stays
-                    // reachable; the bar still hides while selecting, via
-                    // the same showBottomNav event as before.
+                    // bottom inset leaves ~20dp of content peeking out from
+                    // under the pill while the last row stays reachable;
+                    // the bar still hides while selecting, via the same
+                    // showBottomNav event as before.
                     Box(modifier = Modifier.fillMaxSize()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(bottom = 80.dp)
+                                // V4.7: 底栏胶囊 76dp + 底部 12dp，留 8dp 缓冲。
+                                .padding(bottom = 96.dp)
                                 .hazeSource(glassHazeState)
                                 .nestedScroll(bottomBarScrollConnection),
                         ) {
@@ -368,22 +383,24 @@ object HomeScreen : Screen() {
     }
 
     /**
-     * IT之家风格悬浮胶囊底栏
+     * IT之家风格悬浮胶囊底栏（V4.7 重做）。
+     *
+     * 三层，顺序不能换：
+     *   1. glassBlur —— Haze 2.0.1 真模糊，取页面背后的内容（surfaceAlpha 0.80，
+     *      深紫黑底 + 30dp 模糊半径：在米色页上稳稳定住“深色玻璃”，模糊后的
+     *      封面色块仍然一层层透出来，不是一块死色板）；
+     *   2. 玻璃反光 —— 顶部 10% 白 / 底部 12% 黑的垂直渐变，做出玻璃的厚度感，
+     *      不遮模糊；
+     *   3. 6 个 tab —— 选中态 = 中紫底衬 + 浅紫 filled 图标 + 加粗浅紫文字。
+     *
+     * 与外层 1dp 白色描边 + 22dp 阴影配合，胶囊从页面“浮”起来。
      */
     @Composable
     private fun GlassBottomBar(hazeState: dev.chrisbanes.haze.HazeState) {
-        // IT之家风格悬浮胶囊底栏（V4.6.8 修：之前那版在浅色主题下几乎看不见）。
-        // 实测：glassBlur 的 tint 几乎不起作用，底栏颜色基本等于背后页面的模糊色，
-        // 所以浅色页上它就是一块浅色板，玻璃感、悬浮感、选中态全丢了。
-        // 这次底栏分三层叠出来（顺序不能换）：
-        //   底层 glassBlur：只负责磨砂模糊，取页面背后的内容；
-        //   中层深色罩：0.55 的深色半透明，让胶囊在浅色页上也是深色玻璃，
-        //     IT之家的底栏就是深色胶囊，模糊内容从罩子下面透出来；
-        //   顶层 6 个 tab。
-        val capsuleHeight = 72.dp
+        val capsuleHeight = 76.dp
         val capsuleShape = RoundedCornerShape(capsuleHeight / 2)
 
-        BoxWithConstraints(
+        Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
@@ -392,42 +409,50 @@ object HomeScreen : Screen() {
                     .fillMaxWidth()
                     .height(capsuleHeight)
                     .shadow(
-                        elevation = 20.dp,
+                        elevation = 22.dp,
                         shape = capsuleShape,
-                        spotColor = Color.Black.copy(alpha = 0.25f),
-                        ambientColor = Color.Black.copy(alpha = 0.25f)
+                        spotColor = Color.Black.copy(alpha = 0.50f),
+                        ambientColor = Color.Black.copy(alpha = 0.32f),
                     )
+                    .clip(capsuleShape)
                     .border(
                         width = 1.dp,
-                        color = Color.White.copy(alpha = 0.15f),
-                        shape = capsuleShape
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = capsuleShape,
                     ),
             ) {
-                // 底层：磨砂模糊
+                // 1) 底层：真磨砂模糊（模糊是“看得见”的，深色只靠高不透明度压出来）
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .glassBlur(
                             hazeState = hazeState,
                             shape = capsuleShape,
-                            tint = Color(0xFF1E1E24),
-                            blurRadius = 26.dp,
+                            tint = GlassPillSurface,
+                            blurRadius = 30.dp,
+                            surfaceAlpha = 0.80f,
                         ),
                 )
-                // 中层：深色罩（决定胶囊是深色玻璃）
+                // 2) 玻璃反光层（上亮下暗的极淡渐变，只提供质感）
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Color(0xFF1E1E24).copy(alpha = 0.55f),
-                            capsuleShape,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.10f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.12f),
+                                ),
+                            ),
+                            shape = capsuleShape,
                         ),
                 )
-                // 顶层：6 个 tab
+                // 3) 顶层：6 个 tab
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -451,7 +476,7 @@ object HomeScreen : Screen() {
         HistoryTab -> if (selected) Icons.Filled.History else Icons.Outlined.History
         BrowseTab -> if (selected) Icons.Filled.TravelExplore else Icons.Outlined.TravelExplore
         FeedTab -> if (selected) Icons.Filled.RssFeed else Icons.Outlined.RssFeed
-        MoreTab -> Icons.Filled.MoreHoriz
+        MoreTab -> if (selected) Icons.Filled.MoreHoriz else Icons.Outlined.MoreHoriz
         else -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
     }
 
@@ -464,22 +489,36 @@ object HomeScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
         val selected = tabNavigator.current::class == tab::class
-        
-        val selectedColor = Color(0xFFC9B8F0)
-        val unselectedColor = Color(0xFFAAAAAA)
-        val contentColor = if (selected) selectedColor else unselectedColor
+
+        val contentColor = if (selected) GlassPillSelected else GlassPillUnselected
+        val indicatorShape = RoundedCornerShape(18.dp)
 
         Box(
-            modifier = modifier.clickable {
-                if (!selected) {
-                    tabNavigator.current = tab
-                } else {
-                    scope.launch { tab.onReselect(navigator) }
-                }
-            },
+            modifier = modifier
+                .clip(indicatorShape)
+                .clickable {
+                    if (!selected) {
+                        tabNavigator.current = tab
+                    } else {
+                        scope.launch { tab.onReselect(navigator) }
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Column(
+                modifier = Modifier
+                    .clip(indicatorShape)
+                    .then(
+                        // 选中底衬：让“选中”是一个亮块，而不是只靠一点点颜色差
+                        if (selected) {
+                            Modifier
+                                .background(GlassPillSelectedContainer.copy(alpha = 0.32f), indicatorShape)
+                                .border(1.dp, GlassPillSelected.copy(alpha = 0.35f), indicatorShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -487,23 +526,25 @@ object HomeScreen : Screen() {
                     Icon(
                         imageVector = tabIcon(tab, selected),
                         contentDescription = tab.options.title,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(26.dp),
                         tint = contentColor,
                     )
                     tabBadge(tab)?.let { badge ->
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .offset(x = 8.dp, y = (-2).dp),
+                                .offset(x = 9.dp, y = (-3).dp),
                         ) {
                             badge()
                         }
                     }
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = tab.options.title,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = contentColor,
@@ -538,7 +579,10 @@ object HomeScreen : Screen() {
         }
         if (count <= 0) return null
         return {
-            Badge {
+            Badge(
+                containerColor = GlassBadgeContainer,
+                contentColor = GlassBadgeContent,
+            ) {
                 val desc = when (tab) {
                     is UpdatesTab -> pluralStringResource(
                         MR.plurals.notification_chapters_generic,
@@ -556,6 +600,7 @@ object HomeScreen : Screen() {
                 }
                 Text(
                     text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.semantics {
                         if (desc != null) contentDescription = desc
                     },

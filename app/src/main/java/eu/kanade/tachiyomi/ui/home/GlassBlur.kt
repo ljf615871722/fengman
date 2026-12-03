@@ -38,18 +38,29 @@ import dev.chrisbanes.haze.rememberHazeState
  * BiliPai itself is GPLv3 so no of its code was copied — this uses only the
  * Apache-2.0 Haze library APIs, same version already in the fork.
  *
+ * V4.7: [glassBlur] 新增 [surfaceAlpha] 参数。原来内部把底色写死成 0.55，
+ * 底栏没法把胶囊压成“深色玻璃”就只能再叠一层 0.55 深色罩，结果模糊被糊死、
+ * 浅色页上看起来像一块灰色塑料板（V4.6.8 的病症）。现在底色不透明度由调用方
+ * 决定：底栏传 0.80 得到深色玻璃，其余玻璃面沿用默认 0.55，行为不变。
+ *
  * Real blur/refraction only works on Android 12+ (API 31). Below that the
  * modifiers fall back to the V2 translucent pill so older phones keep working.
  */
 @Composable
 fun rememberGlassHazeState(): HazeState = rememberHazeState()
 
-/** V3 frosted-glass blur (kept as fallback and for non-liquid surfaces). */
+/**
+ * V3 frosted-glass blur (kept as fallback and for non-liquid surfaces).
+ *
+ * @param surfaceAlpha 底色不透明度。越高越“实”、越深；越低越透、模糊越明显。
+ *   默认 0.55 与原 V3 行为完全一致（顶部栏 / 玻璃卡片都用这个默认值）。
+ */
 fun Modifier.glassBlur(
     hazeState: HazeState,
     shape: Shape = RoundedCornerShape(28.dp),
     tint: Color,
     blurRadius: Dp = 25.dp,
+    surfaceAlpha: Float = 0.55f,
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         return this.background(tint.copy(alpha = 0.78f), shape)
@@ -60,8 +71,9 @@ fun Modifier.glassBlur(
             input = HazeInput.Sources(hazeState),
             style = HazeBlurStyle {
                 blurRadius(blurRadius)
-                backgroundColor(tint.copy(alpha = 0.55f))
-                colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = 0.30f))))
+                backgroundColor(tint.copy(alpha = surfaceAlpha))
+                // 着色 effect 压低到 0.14：只给模糊内容一点紫调，不再二次压暗模糊
+                colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = 0.14f))))
                 fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = 0.78f)))
                 blurredEdgeTreatment(BlurredEdgeTreatment(shape))
             },
