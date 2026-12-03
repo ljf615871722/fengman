@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastFilter
@@ -146,6 +147,10 @@ class LibraryViewModel(
     private val groupSortOverrides = MutableStateFlow<Map<String, LibrarySort>>(emptyMap())
 
     private val activeCategoryIndex = MutableStateFlow(libraryPreferences.lastUsedCategory.get())
+
+    // 滚动位置保存在 ViewModel 里：进详情页再回来时列表位置不丢失
+    // （放 composable 里用 remember 的话，页面离开组合后状态就丢了）。
+    val libraryListState = LazyListState()
 
     // 新增：隐藏分类集合。低频偏好用 MutableStateFlow 缓存，setter 同步更新，
     // 不进入顶层 combine，避免触及 Kotlin 1.11.0 的 5 flow 上限。

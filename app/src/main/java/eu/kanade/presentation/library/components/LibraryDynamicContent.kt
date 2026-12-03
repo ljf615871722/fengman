@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +47,7 @@ fun LibraryDynamicContent(
     selection: Set<Long>,
     contentPadding: PaddingValues,
     currentGroupIndex: Int,
+    listState: LazyListState,
     onToggleGroupCollapsed: (String) -> Unit,
     onSortGroup: (String) -> Unit,
     onRefreshGroup: (String) -> Unit,
@@ -65,7 +66,6 @@ fun LibraryDynamicContent(
     tagGroupNotFound: Boolean = false,
     onClearTagGroupJump: () -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
 
@@ -84,8 +84,11 @@ fun LibraryDynamicContent(
 
     val safeIndex = currentGroupIndex.coerceIn(0, groups.lastIndex.coerceAtLeast(0))
 
-    // 索引变化时滚到对应分组（切分类/刷新后保持位置）。
-    LaunchedEffect(safeIndex, groups) {
+    // 只有切换分类（safeIndex 变化）时才滚到对应分组的 header。
+    // key 里绝不能加 groups：书架数据每次重发都会产生新的 groups 列表实例
+    // （例如从详情页回来时被看过的漫画数据更新），加了它每次数据刷新都会把
+    // 列表强制拽回该分组 header——这就是「进详情页再出来书架自动往下滑」的根因。
+    LaunchedEffect(safeIndex) {
         if (groups.isEmpty()) return@LaunchedEffect
         val firstVisible = listState.firstVisibleItemIndex
         val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery, displayMode, columns)

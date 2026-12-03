@@ -190,6 +190,7 @@ data object LibraryTab : Tab {
                     ) {
                         LibraryDynamicContent(
                             groups = state.displayedGroups,
+                            listState = viewModel.libraryListState,
                             collapsedGroups = state.collapsedGroups,
                             searchQuery = state.searchQuery,
                             selection = state.selection,
