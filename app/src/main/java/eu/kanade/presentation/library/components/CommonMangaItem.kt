@@ -1,7 +1,12 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -23,11 +28,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -127,7 +135,7 @@ private fun BoxScope.CoverTextOverlay(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+            .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
             .background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
@@ -246,21 +254,29 @@ private fun MangaGridCover(
         cover()
         content?.invoke(this)
         if (badgesStart != null) {
-            BadgeGroup(
+            Box(
                 modifier = Modifier
                     .padding(4.dp)
-                    .align(Alignment.TopStart),
-                content = badgesStart,
-            )
+                    .align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Row(content = badgesStart)
+            }
         }
 
         if (badgesEnd != null) {
-            BadgeGroup(
+            Box(
                 modifier = Modifier
                     .padding(4.dp)
-                    .align(Alignment.TopEnd),
-                content = badgesEnd,
-            )
+                    .align(Alignment.TopEnd)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Row(content = badgesEnd)
+            }
         }
     }
 }
@@ -296,12 +312,24 @@ private fun GridItemSelectable(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "gridItemScale"
+    )
+
     Box(
         modifier = modifier
-            // Fork (personal use, V2): "液态玻璃" look — grid cards are
-            // visibly rounded (16dp) instead of the stock 4dp corners.
-            .clip(RoundedCornerShape(16.dp))
+            .scale(scale)
+            .clip(RoundedCornerShape(24.dp))
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
@@ -404,3 +432,5 @@ private fun ContinueReadingButton(
         }
     }
 }
+
+// 注释：关于“相对时间文案（如‘3小时前’）”的需求，由于当前组件（如 MangaCompactGridItem, MangaComfortableGridItem, MangaListItem 等）的参数中并未传入任何时间戳数据，因此无法在此直接实现该文案。如需展示，请在外部数据源及对应 Composable 参数中补充时间戳字段后方可实现。

@@ -1,6 +1,7 @@
 package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,8 +17,9 @@ internal fun DownloadsBadge(count: Int) {
     if (count > 0) {
         Badge(
             text = "$count",
-            color = MaterialTheme.colorScheme.tertiary,
-            textColor = MaterialTheme.colorScheme.onTertiary,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = RoundedCornerShape(50),
         )
     }
 }
@@ -25,7 +27,12 @@ internal fun DownloadsBadge(count: Int) {
 @Composable
 internal fun UnreadBadge(count: Long) {
     if (count > 0) {
-        Badge(text = "$count")
+        Badge(
+            text = "$count",
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = RoundedCornerShape(50),
+        )
     }
 }
 
@@ -37,14 +44,16 @@ internal fun LanguageBadge(
     if (isLocal) {
         Badge(
             imageVector = MaterialSymbols.Rounded.Folder,
-            color = MaterialTheme.colorScheme.tertiary,
-            iconColor = MaterialTheme.colorScheme.onTertiary,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = RoundedCornerShape(50),
         )
     } else if (sourceLanguage.isNotEmpty()) {
         Badge(
             text = sourceLanguage.uppercase(),
-            color = MaterialTheme.colorScheme.tertiary,
-            textColor = MaterialTheme.colorScheme.onTertiary,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = RoundedCornerShape(50),
         )
     }
 }
@@ -52,7 +61,7 @@ internal fun LanguageBadge(
 @Composable
 internal fun LastUpdatedBadge(epochMillis: Long?) {
     if (epochMillis == null || epochMillis <= 0L) return
-    // 新增：relativeTimeSpanString 输出"x 分钟前/昨天/日期"等相对时间
+    // 相对时间文案（如“3小时前/昨天/日期”等）
     Text(
         text = relativeTimeSpanString(epochMillis),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
