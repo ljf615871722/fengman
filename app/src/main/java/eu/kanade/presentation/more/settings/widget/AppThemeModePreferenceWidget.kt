@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,14 +34,15 @@ internal fun AppThemeModePreferenceWidget(
 ) {
     BasePreferenceWidget(
         subcomponent = {
-            // 墨卷：三段式方角选择器 —— 外框发丝线、选中朱砂红顶边、无圆角无投影
+            // Fork V4.6.20：三段式选择器圆角（之前是墨卷方角）。外框 large，选项底色由外框 clip 裁圆。
             val scheme = MaterialTheme.colorScheme
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = PrefsHorizontalPadding)
                     .height(48.dp)
-                    .border(width = 1.dp, color = scheme.outlineVariant, shape = RectangleShape),
+                    .border(width = 1.dp, color = scheme.outlineVariant, shape = MaterialTheme.shapes.large)
+                    .clip(MaterialTheme.shapes.large),
             ) {
                 options.onEachIndexed { index, (mode, labelRes) ->
                     val selected = mode == value
@@ -52,7 +53,6 @@ internal fun AppThemeModePreferenceWidget(
                             .clickable { onItemClick(mode) }
                             .background(
                                 if (selected) scheme.primary else scheme.surface,
-                                RectangleShape,
                             )
                             // 墨卷：选项间发丝线分隔，选中格顶部再加朱砂红实线
                             .drawBehind {

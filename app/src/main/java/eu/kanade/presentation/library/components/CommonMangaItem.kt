@@ -331,6 +331,9 @@ private fun GridItemSelectable(
             // Fork V4.6.18：封面卡片 24dp -> 28dp，加 8dp 柔和阴影 + 1dp 细描边。
             .shadow(8.dp, RoundedCornerShape(28.dp))
             .clip(RoundedCornerShape(28.dp))
+            // Fork V4.6.20：卡片加 surface 底色。之前卡片是透明的，阴影的灰色会从标题区
+            // 这种透明地方透出来，标题那条就显得像贴了个白块；有了底色整张卡片一个颜色。
+            .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
             .combinedClickable(
                 interactionSource = interactionSource,

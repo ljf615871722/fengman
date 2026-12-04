@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -135,7 +135,7 @@ fun AppThemePreviewItem(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(9f / 16f)
-            // 墨卷：方角预览卡，选中朱砂红粗边、未选中发丝线，无投影
+            // Fork V4.6.20：预览卡圆角（之前是墨卷方角）。外框 large，里面元素按大小给圆角。
             .border(
                 width = if (selected) 3.dp else 1.dp,
                 color = if (selected) {
@@ -143,10 +143,10 @@ fun AppThemePreviewItem(
                 } else {
                     MaterialTheme.colorScheme.outlineVariant
                 },
-                shape = RectangleShape,
+                shape = MaterialTheme.shapes.large,
             )
             .padding(4.dp)
-            .background(MaterialTheme.colorScheme.background, RectangleShape)
+            .background(MaterialTheme.colorScheme.background, MaterialTheme.shapes.large)
             .clickable(onClick = onClick),
     ) {
         // App Bar
@@ -162,10 +162,9 @@ fun AppThemePreviewItem(
                     .fillMaxHeight(0.8f)
                     .weight(0.7f)
                     .padding(end = 4.dp)
-                    // 墨卷：预览内元素方角
                     .background(
                         color = MaterialTheme.colorScheme.onSurface,
-                        shape = RectangleShape,
+                        shape = MaterialTheme.shapes.extraSmall,
                     ),
             )
 
@@ -189,7 +188,7 @@ fun AppThemePreviewItem(
                 .padding(start = 8.dp, top = 2.dp)
                 .background(
                     color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = RectangleShape,
+                    shape = MaterialTheme.shapes.small,
                 )
                 .fillMaxWidth(0.5f)
                 .aspectRatio(MangaCover.Book.ratio),
@@ -197,7 +196,8 @@ fun AppThemePreviewItem(
             Row(
                 modifier = Modifier
                     .padding(4.dp)
-                    .size(width = 24.dp, height = 16.dp),
+                    .size(width = 24.dp, height = 16.dp)
+                    .clip(MaterialTheme.shapes.extraSmall),
             ) {
                 Box(
                     modifier = Modifier
@@ -223,7 +223,7 @@ fun AppThemePreviewItem(
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RectangleShape,
+                shape = MaterialTheme.shapes.medium,
             ) {
                 Row(
                     modifier = Modifier
@@ -237,7 +237,7 @@ fun AppThemePreviewItem(
                             .size(17.dp)
                             .background(
                                 color = MaterialTheme.colorScheme.primary,
-                                shape = RectangleShape,
+                                shape = MaterialTheme.shapes.extraSmall,
                             ),
                     )
                     Box(
@@ -248,7 +248,7 @@ fun AppThemePreviewItem(
                             .weight(1f)
                             .background(
                                 color = MaterialTheme.colorScheme.onSurface,
-                                shape = RectangleShape,
+                                shape = MaterialTheme.shapes.extraSmall,
                             ),
                     )
                 }

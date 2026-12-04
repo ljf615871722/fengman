@@ -29,7 +29,7 @@ import mihon.icons.materialsymbols.rounded.FlipToBack
 import mihon.icons.materialsymbols.rounded.Folder
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.SelectAll
-import mihon.icons.materialsymbols.rounded.Settings
+import mihon.icons.materialsymbols.rounded.MoreVert
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
@@ -46,7 +46,7 @@ fun LibraryToolbar(
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
-    // Fork V4.6.11：更多页移到这里，改名设置（底栏不再有更多 tab）。
+    // Fork V4.6.11：更多页移到这里（底栏不再有更多 tab）；菜单里显示“更多”。
     onClickSettings: () -> Unit,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
@@ -112,9 +112,10 @@ private fun LibraryRegularToolbar(
                         onClick = onClickFilter,
                     ),
                     AppBar.OverflowAction(
-                        // Fork V4.6.11：原来的更多页，改名设置，从这里进。
-                        title = stringResource(MR.strings.label_settings),
-                        icon = MaterialSymbols.Rounded.Settings,
+                        // Fork V4.6.20：原来的更多页，菜单里叫“更多”（之前叫设置，但点的
+                        // 其实是更多页；更多页本身标题就是 label_more）。
+                        title = stringResource(MR.strings.label_more),
+                        icon = MaterialSymbols.Rounded.MoreVert,
                         onClick = onClickSettings,
                     ),
                     AppBar.OverflowAction(
