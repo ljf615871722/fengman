@@ -101,16 +101,10 @@ import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 
-// ── 枫漫 V4.7 品牌紫 / 玻璃底栏调色板（底栏是固定深色玻璃，所以用固定色，
-//    不跟随可选主题，保证任何主题下底栏选中态都是同一个“枫漫紫”）────────────
-/** 胶囊玻璃底色：近黑紫，让胶囊在米色页面上仍然是“深色玻璃”而不是灰板 */
-private val GlassPillSurface = Color(0xFF17131F)
-/** 选中态：老板定的浅紫，在 80% 深色玻璃上对比 ≈ 8:1，肉眼一眼可辨 */
-private val GlassPillSelected = Color(0xFFC9B8F0)
-/** 选中态底衬：中紫，给选中项一个“亮块”，不用只靠文字颜色 */
-private val GlassPillSelectedContainer = Color(0xFF7C5CD6)
-/** 未选中：白 72%，在深色玻璃上清楚但不抢戏 */
-private val GlassPillUnselected = Color(0xFFFFFFFF).copy(alpha = 0.72f)
+// ── 枫漫 V4.7 品牌紫 / 玻璃底栏调色板（V4.6.13：浅色玻璃，像 B 站）────────────
+//    底面不再写死深色：用主题 surface（浅色 #F4F1EA 米色 / 深色 #171512），
+//    BiliPai BALANCED 的 0.40 alpha；图标/文字/底衬颜色跟着主题走
+//    （primaryContainer / onPrimaryContainer / onSurface），浅色底栏上也看得清。
 /** 徽章：浅紫底 + 深紫字，深浅主题下底栏都一样清楚 */
 private val GlassBadgeContainer = Color(0xFFC9B8F0)
 private val GlassBadgeContent = Color(0xFF2A1160)
@@ -402,17 +396,27 @@ object HomeScreen : Screen() {
     /**
      * 悬浮胶囊底栏（Miuix 液态玻璃 + 折射透镜，照 BiliPai 的做法）。
      *
-     * 主路（Android 13+，Miuix drawBackdrop 内部要求 RuntimeShader）：
-     *   一个 modifier 里做完：colorControls 饱和度 1.5 → blur 16dp →
-     *   lens 折射 24dp → 表面深紫黑 0.50 → 反光渐变（onDrawSurface）→
-     *   前层亮边（onDrawFront）。透镜是 BiliPai 的 LiquidLens.kt
-     *   （Apache-2.0，见 ui/home/LiquidLens.kt），折射高度/量 24dp、
-     *   色散 0，取 BiliPai BALANCED 模式的数值；饱和度 1.5 是 BiliPai
-     *   的 vibrancy 数值，防止模糊后颜色发灰。
-     * 兜底（Android 13 以下）：沿用 V4.6.10 的 Haze 三层（模糊 + 压暗层 + 反光）。
+     * V4.6.13：浅色玻璃，像 B 站。主路（Android 13+，Miuix drawBackdrop
+     * 内部要求 RuntimeShader）：一个 modifier 里做完：colorControls
+     * 饱和度 1.5 → blur 4dp → lens 折射 24dp → 表面主题 surface @ 0.40
+     * → 可读性遮罩 @ 0.126 → 反光渐变（onDrawSurface）→ 前层亮边（onDrawFront）。
+     * 底面用主题 surface（浅色 #F4F1EA 米色 / 深色 #171512），BiliPai
+     * BALANCED 的 0.40 alpha；模糊从 16dp 降到 4dp（BiliPai BALANCED），
+     * 透镜折的才是没糊死的内容，液态感才出得来。透镜是 BiliPai 的 LiquidLens.kt
+     * （Apache-2.0，见 ui/home/LiquidLens.kt），折射高度/量 24dp、
+     * 色散 0，取 BiliPai BALANCED 模式的数值；饱和度 1.5 是 BiliPai
+     * 的 vibrancy 数值，防止模糊后颜色发灰。可读性遮罩是 BiliPai 的
+     * contentReadabilityScrim（≈0.126）：浅色补一层白、深色补一层黑，
+     * 深色/浅色封面滑过底栏后面时，图标亮度不至于翻掉。
+     * 兜底（Android 13 以下）：Haze 三层（模糊 + 底面 + 反光），底面同样
+     * 用主题 surface @ 0.40。
+     * 选中态跟主题走：底衬 primaryContainer @ 0.55，图标/文字
+     * onPrimaryContainer（浅色 #2A1160 / 深色 #EBE0FF），未选中
+     * onSurface @ 0.72；描边浅色用黑 @ 0.10、深色用白 @ 0.16。
      *
      * 底栏现在 4 个 tab：Feed 已彻底删，更多移到书架右上角 ⋮ 菜单（设置）。
-     * 胶囊 64dp、两侧边距 24dp、描边、阴影、选中态（中紫底衬 + 浅紫图标 + 加粗文字）。
+     * 胶囊 64dp、两侧边距 24dp、描边、阴影、选中态（主题 primaryContainer
+     * 底衬 + onPrimaryContainer 图标 + 加粗文字）。
      * 底栏占位 76dp（胶囊 64 + 底部边距 12）；内屏列表底部各加
      * BottomBarReservePadding（84dp，文件头常量），封面从底栏后面滑过。
      */
@@ -425,7 +429,12 @@ object HomeScreen : Screen() {
         val capsuleShape = RoundedCornerShape(capsuleHeight / 2)
         // Miuix drawBackdrop 内部走 RuntimeShader，Android 13 以下不可用。
         val useMiuix = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        val blurRadiusPx = with(LocalDensity.current) { 16.dp.toPx() }
+        // V4.6.13：底面跟主题走（浅色米色 / 深色近黑），isLight 按 surface
+        // 亮度判断，图标/描边跟着翻；模糊 16dp → 4dp（BiliPai BALANCED），
+        // 透镜折射才看得见，内容也透得过来。
+        val barSurface = MaterialTheme.colorScheme.surface
+        val isLightBar = barSurface.luminance() > 0.5f
+        val blurRadiusPx = with(LocalDensity.current) { 4.dp.toPx() }
         // 透镜折射：BiliPai BALANCED 模式数值，高度/量都是 24dp（见 lens-port-prep.md）。
         val lensRefractionPx = with(LocalDensity.current) { 24.dp.toPx() }
         val rimStrokePx = with(LocalDensity.current) { 1.dp.toPx() }
@@ -447,7 +456,11 @@ object HomeScreen : Screen() {
                     .clip(capsuleShape)
                     .border(
                         width = 1.dp,
-                        color = Color.White.copy(alpha = 0.16f),
+                        color = if (isLightBar) {
+                            Color.Black.copy(alpha = 0.10f)
+                        } else {
+                            Color.White.copy(alpha = 0.16f)
+                        },
                         shape = capsuleShape,
                     )
                     .then(
@@ -467,8 +480,19 @@ object HomeScreen : Screen() {
                                     )
                                 },
                                 onDrawSurface = {
-                                    // 深紫黑底 0.50：颜色定死在这层，不靠模糊参数压。
-                                    drawRect(GlassPillSurface.copy(alpha = 0.50f))
+                                    // 底面：主题 surface @ 0.40（BiliPai BALANCED；浅色
+                                    // 米色 / 深色近黑），不再写死深紫黑 0.50。
+                                    drawRect(barSurface.copy(alpha = 0.40f))
+                                    // 可读性遮罩（BiliPai contentReadabilityScrim ≈ 0.126）：
+                                    // 浅色补一层白、深色补一层黑，封面滑过底栏后面时
+                                    // 图标亮度不至于翻掉；只稳亮度，不改玻璃感。
+                                    drawRect(
+                                        color = if (isLightBar) {
+                                            Color.White.copy(alpha = 0.126f)
+                                        } else {
+                                            Color.Black.copy(alpha = 0.126f)
+                                        },
+                                    )
                                     // 玻璃反光：上亮下暗的极淡渐变，只提供质感。
                                     drawRect(
                                         brush = Brush.verticalGradient(
@@ -482,13 +506,22 @@ object HomeScreen : Screen() {
                                 },
                                 onDrawFront = {
                                     // 亮边：上亮下暗的 1dp 渐变描边，玻璃厚度感。
+                                    // 浅色底栏用深色渐变（白底上才看得见），深色底栏沿用白色渐变。
                                     drawRoundRect(
                                         brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.35f),
-                                                Color.White.copy(alpha = 0.05f),
-                                                Color.White.copy(alpha = 0.15f),
-                                            ),
+                                            colors = if (isLightBar) {
+                                                listOf(
+                                                    Color.Black.copy(alpha = 0.14f),
+                                                    Color.Black.copy(alpha = 0.02f),
+                                                    Color.Black.copy(alpha = 0.10f),
+                                                )
+                                            } else {
+                                                listOf(
+                                                    Color.White.copy(alpha = 0.35f),
+                                                    Color.White.copy(alpha = 0.05f),
+                                                    Color.White.copy(alpha = 0.15f),
+                                                )
+                                            },
                                         ),
                                         size = size,
                                         cornerRadius = CornerRadius(size.height / 2),
@@ -500,19 +533,29 @@ object HomeScreen : Screen() {
                             Modifier.glassBlur(
                                 hazeState = hazeState,
                                 shape = capsuleShape,
-                                tint = GlassPillSurface,
+                                tint = barSurface,
                                 blurRadius = 30.dp,
-                                surfaceAlpha = 0.80f,
+                                surfaceAlpha = 0.40f,
                             )
                         },
                     ),
             ) {
                 if (!useMiuix) {
-                    // Haze 兜底：压暗层 + 反光层（Miuix 路这两层已在 onDrawSurface 里画了）。
+                    // Haze 兜底：可读性遮罩 + 反光层。底面已由 glassBlur
+                    //（tint = 主题 surface @ 0.40）提供，和 Miuix 路的
+                    // onDrawSurface 一致；再叠一层 0.50 底色会 double，
+                    // 浅色底栏发白、深色底栏发黑。
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(GlassPillSurface.copy(alpha = 0.50f), capsuleShape),
+                            .background(
+                                color = if (isLightBar) {
+                                    Color.White.copy(alpha = 0.126f)
+                                } else {
+                                    Color.Black.copy(alpha = 0.126f)
+                                },
+                                shape = capsuleShape,
+                            ),
                     )
                     Box(
                         modifier = Modifier
@@ -571,7 +614,15 @@ object HomeScreen : Screen() {
         val scope = rememberCoroutineScope()
         val selected = tabNavigator.current::class == tab::class
 
-        val contentColor = if (selected) GlassPillSelected else GlassPillUnselected
+        // V4.6.13：颜色跟主题走。选中用 onPrimaryContainer（浅色 #2A1160
+        // 极深紫 / 深色 #EBE0FF 极浅紫），配 primaryContainer 底衬，对比
+        // 足够——深色封面滑过底栏后面时也不会翻车；未选中用 onSurface @ 0.72
+        //（浅色近黑 / 深色近白），不再写死白字。
+        val contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+        }
         val indicatorShape = RoundedCornerShape(18.dp)
 
         Box(
@@ -593,8 +644,8 @@ object HomeScreen : Screen() {
                         // 选中底衬：让“选中”是一个亮块，而不是只靠一点点颜色差
                         if (selected) {
                             Modifier
-                                .background(GlassPillSelectedContainer.copy(alpha = 0.32f), indicatorShape)
-                                .border(1.dp, GlassPillSelected.copy(alpha = 0.35f), indicatorShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), indicatorShape)
+                                .border(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.35f), indicatorShape)
                         } else {
                             Modifier
                         },
