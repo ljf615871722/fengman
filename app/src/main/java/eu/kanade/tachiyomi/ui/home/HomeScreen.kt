@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.home
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -24,13 +25,11 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.RssFeed
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
@@ -55,13 +54,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,11 +75,16 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabNavigator
 import dev.chrisbanes.haze.hazeSource
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.colorControls
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.ui.browse.BrowseTab
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
-import eu.kanade.tachiyomi.ui.feed.FeedTab
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
@@ -130,9 +137,7 @@ object HomeScreen : Screen() {
         LibraryTab,
         UpdatesTab,
         HistoryTab,
-        BrowseTab,
-        FeedTab,   // V4.4：置顶源最新更新 + 待更新预览
-        MoreTab,
+        BrowseTab,   // 4 个 tab：Feed 已删，更多移到书架右上角 ⋮ 菜单（设置）
     )
 
     @Composable
@@ -236,6 +241,10 @@ object HomeScreen : Screen() {
                 // scrolling behind it (Android 12+; older phones keep the
                 // V2 translucent pill via the fallback in glassBlur/glassLiquid).
                 val glassHazeState = rememberGlassHazeState()
+                // Fork V4.6.11：Miuix 液态玻璃的底图来源。内容容器下面挂
+                // layerBackdrop，把书架内容录进这一层，底栏的 drawBackdrop
+                // 再从这里取模糊（和 Haze 的 hazeSource 是同一块内容）。
+                val barBackdrop = rememberLayerBackdrop()
 
                 if (tabletUi) {
                     NavigationSuiteScaffold(
@@ -271,6 +280,7 @@ object HomeScreen : Screen() {
                                 // V4.7: 底栏胶囊 76dp + 底部 12dp，留 8dp 缓冲。
                                 .padding(bottom = 96.dp)
                                 .hazeSource(glassHazeState)
+                                .layerBackdrop(barBackdrop)
                                 .nestedScroll(bottomBarScrollConnection),
                         ) {
                             tabContent()
@@ -286,7 +296,7 @@ object HomeScreen : Screen() {
                                 .padding(horizontal = 14.dp)
                                 .padding(bottom = 12.dp),
                         ) {
-                            GlassBottomBar(glassHazeState)
+                            GlassBottomBar(glassHazeState, barBackdrop)
                         }
                     }
                 }
@@ -329,7 +339,7 @@ object HomeScreen : Screen() {
                                 }
                                 BrowseTab
                             }
-                            Tab.Feed -> FeedTab   // V4.4：Feed tab
+
                             is Tab.More -> MoreTab
                         }
 
@@ -383,24 +393,31 @@ object HomeScreen : Screen() {
     }
 
     /**
-     * IT之家风格悬浮胶囊底栏（V4.7 重做）。
+     * 悬浮胶囊底栏（V4.6.11：Miuix 液态玻璃，照 BiliPai 的做法）。
      *
-     * 四层，顺序不能换：
-     *   1. glassBlur —— Haze 2.0.1 真模糊，取页面背后的内容（30dp 模糊半径，
-     *      模糊后的封面色块仍然一层层透出来）；注意：只靠它压不暗——
-     *      V4.6.9 的 surfaceAlpha 0.80 + tint 0.14 在米色页上出来的还是浅色条，
-     *      深色必须由下面第 2 层定住；
-     *   2. 压暗层 —— 深紫黑底 50% 不透明度，明确盖在模糊之上，把胶囊定成深色；
-     *   3. 玻璃反光 —— 顶部 10% 白 / 底部 12% 黑的垂直渐变，做出玻璃的厚度感，
-     *      不遮模糊；
-     *   4. 6 个 tab —— 选中态 = 中紫底衬 + 浅紫 filled 图标 + 加粗浅紫文字。
+     * 主路（Android 13+，Miuix drawBackdrop 内部要求 RuntimeShader）：
+     *   一个 modifier 里做完：colorControls 饱和度 1.5 → blur 16dp →
+     *   表面深紫黑 0.50 → 反光渐变（onDrawSurface）→ 前层亮边（onDrawFront）。
+     *   模糊 16dp 是折中：BiliPai 平衡模式只用 4dp 模糊 + 24dp 折射出液态感；
+     *   折射透镜是 BiliPai 自研 AGSL（GPLv3，不能直接抄），先不上，模糊给到
+     *   16dp 让磨砂本身看得见；饱和度 1.5 是 BiliPai 的 vibrancy 数值，
+     *   防止模糊后颜色发灰。
+     * 兜底（Android 13 以下）：沿用 V4.6.10 的 Haze 三层（模糊 + 压暗层 + 反光）。
      *
-     * 与外层 1dp 白色描边 + 22dp 阴影配合，胶囊从页面“浮”起来。
+     * 底栏现在 4 个 tab：Feed 已彻底删，更多移到书架右上角 ⋮ 菜单（设置）。
+     * 胶囊 76dp、描边、阴影、选中态（中紫底衬 + 浅紫图标 + 加粗文字）都不动。
      */
     @Composable
-    private fun GlassBottomBar(hazeState: dev.chrisbanes.haze.HazeState) {
+    private fun GlassBottomBar(
+        hazeState: dev.chrisbanes.haze.HazeState,
+        backdrop: Backdrop,
+    ) {
         val capsuleHeight = 76.dp
         val capsuleShape = RoundedCornerShape(capsuleHeight / 2)
+        // Miuix drawBackdrop 内部走 RuntimeShader，Android 13 以下不可用。
+        val useMiuix = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val blurRadiusPx = with(LocalDensity.current) { 16.dp.toPx() }
+        val rimStrokePx = with(LocalDensity.current) { 1.dp.toPx() }
 
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -421,44 +438,80 @@ object HomeScreen : Screen() {
                         width = 1.dp,
                         color = Color.White.copy(alpha = 0.16f),
                         shape = capsuleShape,
+                    )
+                    .then(
+                        if (useMiuix) {
+                            Modifier.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { capsuleShape },
+                                effects = {
+                                    colorControls(saturation = 1.5f)
+                                    blur(blurRadiusPx)
+                                },
+                                onDrawSurface = {
+                                    // 深紫黑底 0.50：颜色定死在这层，不靠模糊参数压。
+                                    drawRect(GlassPillSurface.copy(alpha = 0.50f))
+                                    // 玻璃反光：上亮下暗的极淡渐变，只提供质感。
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = 0.10f),
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = 0.12f),
+                                            ),
+                                        ),
+                                    )
+                                },
+                                onDrawFront = {
+                                    // 亮边：上亮下暗的 1dp 渐变描边，玻璃厚度感。
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = 0.35f),
+                                                Color.White.copy(alpha = 0.05f),
+                                                Color.White.copy(alpha = 0.15f),
+                                            ),
+                                        ),
+                                        size = size,
+                                        cornerRadius = CornerRadius(size.height / 2),
+                                        style = Stroke(width = rimStrokePx),
+                                    )
+                                },
+                            )
+                        } else {
+                            Modifier.glassBlur(
+                                hazeState = hazeState,
+                                shape = capsuleShape,
+                                tint = GlassPillSurface,
+                                blurRadius = 30.dp,
+                                surfaceAlpha = 0.80f,
+                            )
+                        },
                     ),
             ) {
-                // 1) 底层：真磨砂模糊（模糊是“看得见”的，深色只靠高不透明度压出来）
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .glassBlur(
-                            hazeState = hazeState,
-                            shape = capsuleShape,
-                            tint = GlassPillSurface,
-                            blurRadius = 30.dp,
-                            surfaceAlpha = 0.80f,
-                        ),
-                )
-                // 2) 压暗层：Haze 的 tint 在米色页上压不暗（V4.6.9 截图为证），
-                // 必须有一层明确的深色盖在模糊之上。0.50 是折中点：V4.6.8 用
-                // 0.55 已证实能变深灰、但太平；0.50 + 反光层，模糊的层次还能透出来。
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(GlassPillSurface.copy(alpha = 0.50f), capsuleShape),
-                )
-                // 3) 玻璃反光层（上亮下暗的极淡渐变，只提供质感）
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.10f),
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.12f),
+                if (!useMiuix) {
+                    // Haze 兜底：压暗层 + 反光层（Miuix 路这两层已在 onDrawSurface 里画了）。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(GlassPillSurface.copy(alpha = 0.50f), capsuleShape),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.10f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.12f),
+                                    ),
                                 ),
+                                shape = capsuleShape,
                             ),
-                            shape = capsuleShape,
-                        ),
-                )
-                // 4) 顶层：6 个 tab
+                    )
+                }
+                // 顶层：4 个 tab
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -479,14 +532,14 @@ object HomeScreen : Screen() {
         }
     }
 
+
     @Composable
     private fun tabIcon(tab: eu.kanade.presentation.util.Tab, selected: Boolean): androidx.compose.ui.graphics.vector.ImageVector = when (tab) {
         LibraryTab -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
         UpdatesTab -> if (selected) Icons.Filled.Notifications else Icons.Outlined.NotificationsNone
         HistoryTab -> if (selected) Icons.Filled.History else Icons.Outlined.History
         BrowseTab -> if (selected) Icons.Filled.TravelExplore else Icons.Outlined.TravelExplore
-        FeedTab -> if (selected) Icons.Filled.RssFeed else Icons.Outlined.RssFeed
-        MoreTab -> if (selected) Icons.Filled.MoreHoriz else Icons.Outlined.MoreHoriz
+
         else -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
     }
 
@@ -646,7 +699,7 @@ object HomeScreen : Screen() {
         data object Updates : Tab
         data object History : Tab
         data class Browse(val toExtensions: Boolean = false) : Tab
-        data object Feed : Tab
+
         data class More(val toDownloads: Boolean) : Tab
     }
 }

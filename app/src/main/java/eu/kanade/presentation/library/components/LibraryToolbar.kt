@@ -36,6 +36,8 @@ fun LibraryToolbar(
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
+    // Fork V4.6.11：更多页移到这里，改名设置（底栏不再有更多 tab）。
+    onClickSettings: () -> Unit,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
@@ -55,6 +57,7 @@ fun LibraryToolbar(
         onClickRefresh = onClickRefresh,
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
+        onClickSettings = onClickSettings,
         scrollBehavior = scrollBehavior,
     )
 }
@@ -69,6 +72,7 @@ private fun LibraryRegularToolbar(
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
+    onClickSettings: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
     val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
@@ -101,6 +105,11 @@ private fun LibraryRegularToolbar(
                         icon = MaterialSymbols.Rounded.FilterList,
                         iconTint = filterTint,
                         onClick = onClickFilter,
+                    ),
+                    AppBar.OverflowAction(
+                        // Fork V4.6.11：原来的更多页，改名设置，从这里进。
+                        title = stringResource(MR.strings.label_settings),
+                        onClick = onClickSettings,
                     ),
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_update_library),
