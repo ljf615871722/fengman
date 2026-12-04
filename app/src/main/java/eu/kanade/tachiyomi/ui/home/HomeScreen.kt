@@ -7,6 +7,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +66,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -92,6 +97,7 @@ import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.updates.UpdatesTab
+import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -454,7 +460,22 @@ object HomeScreen : Screen() {
         // V4.6.14：液态指示器要量胶囊宽（算 tab 槽位宽），onSizeChanged 量；
         // tab 行两侧内边距 6dp，和下面 Row 的 padding 共用这一个值。
         val tabRowHorizontalPadding = 6.dp
+        val rowPaddingPx = with(LocalDensity.current) { tabRowHorizontalPadding.toPx() }
         var barWidthPx by remember { mutableStateOf(0f) }
+        // V4.6.15：拖动中手指所在的 tab 位置（可分数），null = 没在拖；
+        // 松手后清 null，LiquidIndicator 的 effect 把指示器弹到选中 tab。
+        var dragPosition by remember { mutableStateOf<Float?>(null) }
+        // V4.6.15 补：拖动时手指速度（slots/sec，有符号），VelocityTracker
+        // 采样；松手清 0。传给 LiquidIndicator 算拖动中的速度拉伸。
+        var dragVelocity by remember { mutableStateOf(0f) }
+        // V4.6.15 补：4 个 tab 共用一个 interactionSource，点按按压状态
+        // 上浮到这里——tabPressed = 任一 tab 正被按着；pressed = 按着
+        // 或拖动中，传给 LiquidIndicator 做按压鼓起。拖动开始后 Row
+        // 消费了手势，item 的按压变 Cancel（tabPressed 变 false），但
+        // dragPosition 非 null 顶着，pressed 不会断。
+        val tabInteractionSource = remember { MutableInteractionSource() }
+        val tabPressed by tabInteractionSource.collectIsPressedAsState()
+        val pressed = tabPressed || dragPosition != null
         val tabNavigator = LocalTabNavigator.current
         val selectedIndex = TABS.indexOfFirst { it::class == tabNavigator.current::class }.coerceAtLeast(0)
         val rimStrokePx = with(LocalDensity.current) { 1.dp.toPx() }
@@ -474,7 +495,14 @@ object HomeScreen : Screen() {
                         spotColor = Color.Black.copy(alpha = 0.50f),
                         ambientColor = Color.Black.copy(alpha = 0.32f),
                     )
-                    .clip(capsuleShape)
+                    // V4.6.15 补：胶囊的 .clip(capsuleShape) 拿掉——按压鼓起
+                    // 1.393× 时底衬 56dp → 78dp，比 64dp 的壳高，clip 会把
+                    // 鼓起的上下两端切平（BiliPai 的指示器明确 clip = false，
+                    // FloatingBottomBar.kt 的 allowOverflow）。玻璃层不靠
+                    // 这个 clip 收边：drawBackdrop 有 shape = { capsuleShape }，
+                    // Haze 的 glassBlur 和反光层也各带 shape；Row 的内容
+                    // （图标/文字/角标）本来就在壳内。万一真机上玻璃漫出壳外，
+                    // 再把 clip 加回来、接受鼓起被切。
                     .border(
                         width = 1.dp,
                         color = if (isLightBar) {
@@ -581,20 +609,101 @@ object HomeScreen : Screen() {
                     selectedIndex = selectedIndex,
                     itemCount = TABS.size,
                     barWidthPx = barWidthPx,
-                    rowHorizontalPaddingPx = with(LocalDensity.current) { tabRowHorizontalPadding.toPx() },
+                    rowHorizontalPaddingPx = rowPaddingPx,
+                    dragPosition = dragPosition,
+                    dragVelocity = dragVelocity,
+                    pressed = pressed,
                     modifier = Modifier.align(Alignment.CenterStart),
                 )
                 // 顶层：4 个 tab
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = tabRowHorizontalPadding),
+                        .padding(horizontal = tabRowHorizontalPadding)
+                        // V4.6.15：按住横拖切 tab（长按后拖也一样，拖过 touch slop
+                        // 才认作拖动，不用等长按超时）。指示器跟手指；松手落到
+                        // 最近的 tab。点按（没拖动）不走这里，交给 item 的 clickable。
+                        // 用官方的 detectHorizontalDragGestures：它内部就是
+                        // awaitFirstDown(requireUnconsumed = false) + 横向 slop
+                        // 检测，子级 clickable 吃掉 down 也饿不死它；过 slop 后
+                        // 自动 consume，点按随之取消。不要手写 awaitFirstDown +
+                        // awaitHorizontalDragOrCancellation——后者在新版 Compose
+                        // 里没有带 lambda 的重载（见 NOTES.md），写出来编不过。
+                        .pointerInput(TABS.size, rowPaddingPx, barWidthPx) {
+                            // Row 局部坐标 x → tab 位置（可分数）；和 LiquidIndicator
+                            // 用同一套几何（胶囊宽 barWidthPx、两侧 6dp 内边距），
+                            // 指示器才跟得准。位置 p 的底衬中心在 (p + 0.5) 槽位，
+                            // 所以手指 x 对应 p = (x - 边距)/槽宽 - 0.5，少了这
+                            // 0.5，底衬会比手指偏右半个槽位，松手落点也会错半格。
+                            fun fractionFromX(x: Float): Float {
+                                val slotWidth = (barWidthPx - rowPaddingPx * 2f) / TABS.size
+                                if (slotWidth <= 0f) return selectedIndex.toFloat()
+                                return ((x - rowPaddingPx) / slotWidth - 0.5f)
+                                    .coerceIn(0f, (TABS.size - 1).toFloat())
+                            }
+                            // V4.6.15 补：手指速度采样器（拖动中的速度拉伸用）。
+                            // 只在拖动回调里碰它（主线程、顺序调用）；检测器重启
+                            // （barWidthPx 变）时重建，拖动中途 key 不变，不会丢采样。
+                            val velocityTracker = VelocityTracker()
+                            // 检测器重启（barWidthPx 变，如旋转/分屏）会取消正在跑的
+                            // 拖动，且不调 onDragCancel——finally 里只清拖动状态，
+                            // 不切 tab（旋转中途切 tab 是错的），指示器弹回选中位置。
+                            // 正常松手时 endDrag 已清过，finally 再清一次是空操作。
+                            fun clearDrag() {
+                                dragPosition = null
+                                dragVelocity = 0f
+                            }
+                            // 松手 / 取消：落到离手指最近的 tab；速度清 0，
+                            // 拖动拉伸不残留（LiquidIndicator 里也只在拖动时读它）。
+                            fun endDrag() {
+                                val drag = dragPosition
+                                if (drag != null) {
+                                    dragPosition = null
+                                    dragVelocity = 0f
+                                    val nearest = drag.roundToInt().coerceIn(0, TABS.size - 1)
+                                    if (TABS[nearest]::class != tabNavigator.current::class) {
+                                        tabNavigator.current = TABS[nearest]
+                                    }
+                                }
+                            }
+                            try {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { offset ->
+                                        // 新一程：清掉上一程的采样；速度从第一次
+                                        // onHorizontalDrag 开始算（第一个采样点
+                                        // 算不出速度，返回 0，第一帧无拉伸，不可察）。
+                                        velocityTracker.resetTracking()
+                                        dragPosition = fractionFromX(offset.x)
+                                    },
+                                    onDragEnd = { endDrag() },
+                                    onDragCancel = { endDrag() },
+                                    onHorizontalDrag = { change, _ ->
+                                        // 读手指绝对位置，不累加 dragAmount——第一次
+                                        // onDrag 带的 overSlop 和 onDragStart 是同一
+                                        // 下，累加会把那段算两次。
+                                        dragPosition = fractionFromX(change.position.x)
+                                        // 速度：px/sec → slots/sec（除以槽宽）；
+                                        // 归一化（除以 range）在 LiquidIndicator 里做。
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        val slotWidth = (barWidthPx - rowPaddingPx * 2f) / TABS.size
+                                        dragVelocity = if (slotWidth > 0f) {
+                                            velocityTracker.calculateVelocity().x / slotWidth
+                                        } else {
+                                            0f
+                                        }
+                                    },
+                                )
+                            } finally {
+                                clearDrag()
+                            }
+                        },
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TABS.fastForEach { tab ->
                         GlassBottomBarItem(
                             tab = tab,
+                            interactionSource = tabInteractionSource,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -619,6 +728,10 @@ object HomeScreen : Screen() {
     @Composable
     private fun GlassBottomBarItem(
         tab: eu.kanade.presentation.util.Tab,
+        // V4.6.15 补：按压状态用的 interactionSource 由 GlassBottomBar
+        // 统一创建、4 个 tab 共用（点按按压上浮，给 LiquidIndicator 做鼓起）；
+        // 不能各 item 自己 remember 一个，否则父级收不到按压状态。
+        interactionSource: MutableInteractionSource,
         modifier: Modifier = Modifier,
     ) {
         val tabNavigator = LocalTabNavigator.current
@@ -640,7 +753,13 @@ object HomeScreen : Screen() {
         Box(
             modifier = modifier
                 .clip(indicatorShape)
-                .clickable {
+                // V4.6.15：去掉默认点按水波纹——点按时它会在整个 tab 槽位上
+                // 闪一个灰色圆角框（视频里“灰色的框”），和紫色指示器并排
+                // 像两个框。点按反馈改由滑动的指示器承担（见 LiquidIndicator.kt）。
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                ) {
                     if (!selected) {
                         tabNavigator.current = tab
                     } else {
