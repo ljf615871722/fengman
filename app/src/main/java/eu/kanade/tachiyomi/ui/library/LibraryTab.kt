@@ -8,7 +8,6 @@ import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.calculateTopPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -499,7 +498,7 @@ private fun TagFilterBar(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = MaterialSymbols.Close,
+                    imageVector = MaterialSymbols.Rounded.Close,
                     contentDescription = "清除标签筛选",
                     modifier = Modifier.size(18.dp),
                 )
