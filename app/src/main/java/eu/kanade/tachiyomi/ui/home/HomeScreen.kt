@@ -1,8 +1,12 @@
 package eu.kanade.tachiyomi.ui.home
 
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,21 +66,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
+import androidx.compose.ui.util.fastForEachIndexed
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
@@ -434,6 +441,11 @@ object HomeScreen : Screen() {
      * 底衬 + onPrimaryContainer 图标 + 加粗文字）。
      * 底栏占位 76dp（胶囊 64 + 底部边距 12）；内屏列表底部各加
      * BottomBarReservePadding（84dp，文件头常量），封面从底栏后面滑过。
+     * V4.6.16（照 BiliPai 代码，见 v4616/BILIPAI-CODE.md）：拖动改弹簧跟随
+     * （指示器追手指，不再 snapTo；速度改读位置弹簧的解析速度，有符号拉伸）；
+     * 松手等位置进 2.5% 再回缩；回弹进 2.5% 即触发；端点贴边位移；指示器
+     * 表面按压/运动时淡入辉光+亮边；壳按压胀约 1.5%；拖动过槽轻震；被按 tab
+     * 图标+文字放大 1.1×。VelocityTracker 删掉。
      */
     @Composable
     private fun GlassBottomBar(
@@ -465,20 +477,45 @@ object HomeScreen : Screen() {
         // V4.6.15：拖动中手指所在的 tab 位置（可分数），null = 没在拖；
         // 松手后清 null，LiquidIndicator 的 effect 把指示器弹到选中 tab。
         var dragPosition by remember { mutableStateOf<Float?>(null) }
-        // V4.6.15 补：拖动时手指速度（slots/sec，有符号），VelocityTracker
-        // 采样；松手清 0。传给 LiquidIndicator 算拖动中的速度拉伸。
-        var dragVelocity by remember { mutableStateOf(0f) }
-        // V4.6.15 补：4 个 tab 共用一个 interactionSource，点按按压状态
-        // 上浮到这里——tabPressed = 任一 tab 正被按着；pressed = 按着
-        // 或拖动中，传给 LiquidIndicator 做按压鼓起。拖动开始后 Row
-        // 消费了手势，item 的按压变 Cancel（tabPressed 变 false），但
-        // dragPosition 非 null 顶着，pressed 不会断。
-        val tabInteractionSource = remember { MutableInteractionSource() }
-        val tabPressed by tabInteractionSource.collectIsPressedAsState()
+        // V4.6.16：每个 tab 一个 interactionSource（在父级创建，传给 item）——
+        // item 用自己的按压态做图标+文字的按压缩放（BiliPai tab 按压 +0.2，
+        // 这里取 1.1）；父级把 4 个按压态 OR 起来，仍得到 tabPressed（给
+        // LiquidIndicator 做鼓起）。拖动开始后 Row 消费了手势，item 的按压
+        // 变 Cancel（tabPressed 变 false），但 dragPosition 非 null 顶着，
+        // pressed 不会断。V4.6.15 的 VelocityTracker 删掉：速度拉伸改读
+        // LiquidIndicator 里位置弹簧的解析速度（BiliPai miuix updateVelocity）。
+        val tabInteractionSources = remember { List(TABS.size) { MutableInteractionSource() } }
+        val tabPressedStates = tabInteractionSources.map { it.collectIsPressedAsState() }
+        val tabPressed = tabPressedStates.any { it.value }
         val pressed = tabPressed || dragPosition != null
         val tabNavigator = LocalTabNavigator.current
         val selectedIndex = TABS.indexOfFirst { it::class == tabNavigator.current::class }.coerceAtLeast(0)
         val rimStrokePx = with(LocalDensity.current) { 1.dp.toPx() }
+        // V4.6.16：壳按压鼓起 9.6dp（BiliPai：16dp × 0.6 增益），见下面壳的 graphicsLayer。
+        val pressBloomPx = with(LocalDensity.current) { 9.6.dp.toPx() }
+        val haptic = LocalHapticFeedback.current
+        // V4.6.16：系统减少动效时壳不鼓起（和 LiquidIndicator 的 reduceMotion 同源）。
+        val context = LocalContext.current
+        val reduceMotion = remember {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }
+        // V4.6.16：按压进度 0..1（BiliPai dampedDragAnimation.pressProgress），
+        // pressSpec spring(1, 1000)；壳的鼓起倍率 = 1 + pressBloomPx/壳宽 × 进度。
+        val pressProgressAnim = remember { Animatable(0f) }
+        LaunchedEffect(pressed, reduceMotion) {
+            if (reduceMotion) {
+                pressProgressAnim.snapTo(if (pressed) 1f else 0f)
+                return@LaunchedEffect
+            }
+            pressProgressAnim.animateTo(
+                if (pressed) 1f else 0f,
+                spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
+            )
+        }
 
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -488,6 +525,18 @@ object HomeScreen : Screen() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(capsuleHeight)
+                    // V4.6.16：壳按压鼓起（BiliPai FloatingBottomBar：壳 scale =
+                    // 1 + pressBloomPx/壳宽 × pressProgress）。整条壳（含指示器
+                    // 和 tab）一起胀约 1.5%；barWidthPx 没量到时为 1。
+                    .graphicsLayer {
+                        val bloom = if (barWidthPx > 0f) {
+                            1f + pressBloomPx / barWidthPx * pressProgressAnim.value
+                        } else {
+                            1f
+                        }
+                        scaleX = bloom
+                        scaleY = bloom
+                    }
                     .onSizeChanged { barWidthPx = it.width.toFloat() }
                     .shadow(
                         elevation = 22.dp,
@@ -611,7 +660,6 @@ object HomeScreen : Screen() {
                     barWidthPx = barWidthPx,
                     rowHorizontalPaddingPx = rowPaddingPx,
                     dragPosition = dragPosition,
-                    dragVelocity = dragVelocity,
                     pressed = pressed,
                     modifier = Modifier.align(Alignment.CenterStart),
                 )
@@ -641,25 +689,25 @@ object HomeScreen : Screen() {
                                 return ((x - rowPaddingPx) / slotWidth - 0.5f)
                                     .coerceIn(0f, (TABS.size - 1).toFloat())
                             }
-                            // V4.6.15 补：手指速度采样器（拖动中的速度拉伸用）。
-                            // 只在拖动回调里碰它（主线程、顺序调用）；检测器重启
-                            // （barWidthPx 变）时重建，拖动中途 key 不变，不会丢采样。
-                            val velocityTracker = VelocityTracker()
+                            // V4.6.16：拖动过槽轻震的上次槽位/时间（BiliPai
+                            // LiquidDockHapticPolicy：过槽 GESTURE_STEP；Compose
+                            // 没有 GESTURE_STEP，用最接近的轻 tick TextHandleMove；
+                            // 50ms 去抖）。只在 pointerInput 会话内用，检测器重启
+                            // （barWidthPx 变）时重建。
+                            var lastHapticSlot = -1
+                            var lastHapticMs = 0L
                             // 检测器重启（barWidthPx 变，如旋转/分屏）会取消正在跑的
                             // 拖动，且不调 onDragCancel——finally 里只清拖动状态，
                             // 不切 tab（旋转中途切 tab 是错的），指示器弹回选中位置。
                             // 正常松手时 endDrag 已清过，finally 再清一次是空操作。
                             fun clearDrag() {
                                 dragPosition = null
-                                dragVelocity = 0f
                             }
-                            // 松手 / 取消：落到离手指最近的 tab；速度清 0，
-                            // 拖动拉伸不残留（LiquidIndicator 里也只在拖动时读它）。
+                            // 松手 / 取消：落到离手指最近的 tab。
                             fun endDrag() {
                                 val drag = dragPosition
                                 if (drag != null) {
                                     dragPosition = null
-                                    dragVelocity = 0f
                                     val nearest = drag.roundToInt().coerceIn(0, TABS.size - 1)
                                     if (TABS[nearest]::class != tabNavigator.current::class) {
                                         tabNavigator.current = TABS[nearest]
@@ -669,11 +717,10 @@ object HomeScreen : Screen() {
                             try {
                                 detectHorizontalDragGestures(
                                     onDragStart = { offset ->
-                                        // 新一程：清掉上一程的采样；速度从第一次
-                                        // onHorizontalDrag 开始算（第一个采样点
-                                        // 算不出速度，返回 0，第一帧无拉伸，不可察）。
-                                        velocityTracker.resetTracking()
-                                        dragPosition = fractionFromX(offset.x)
+                                        val pos = fractionFromX(offset.x)
+                                        dragPosition = pos
+                                        lastHapticSlot = pos.roundToInt()
+                                        lastHapticMs = 0L
                                     },
                                     onDragEnd = { endDrag() },
                                     onDragCancel = { endDrag() },
@@ -681,15 +728,17 @@ object HomeScreen : Screen() {
                                         // 读手指绝对位置，不累加 dragAmount——第一次
                                         // onDrag 带的 overSlop 和 onDragStart 是同一
                                         // 下，累加会把那段算两次。
-                                        dragPosition = fractionFromX(change.position.x)
-                                        // 速度：px/sec → slots/sec（除以槽宽）；
-                                        // 归一化（除以 range）在 LiquidIndicator 里做。
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        val slotWidth = (barWidthPx - rowPaddingPx * 2f) / TABS.size
-                                        dragVelocity = if (slotWidth > 0f) {
-                                            velocityTracker.calculateVelocity().x / slotWidth
-                                        } else {
-                                            0f
+                                        val pos = fractionFromX(change.position.x)
+                                        dragPosition = pos
+                                        // 过槽轻震：释放目标（最近槽）变了就震一下，
+                                        // 50ms 去抖（快速连跨两槽只震一次）。
+                                        val slot = pos.roundToInt()
+                                        if (slot != lastHapticSlot) {
+                                            lastHapticSlot = slot
+                                            if (change.uptimeMillis - lastHapticMs >= 50L) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                lastHapticMs = change.uptimeMillis
+                                            }
                                         }
                                     },
                                 )
@@ -700,10 +749,11 @@ object HomeScreen : Screen() {
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TABS.fastForEach { tab ->
+                    TABS.fastForEachIndexed { index, tab ->
                         GlassBottomBarItem(
                             tab = tab,
-                            interactionSource = tabInteractionSource,
+                            interactionSource = tabInteractionSources[index],
+                            reduceMotion = reduceMotion,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -728,10 +778,13 @@ object HomeScreen : Screen() {
     @Composable
     private fun GlassBottomBarItem(
         tab: eu.kanade.presentation.util.Tab,
-        // V4.6.15 补：按压状态用的 interactionSource 由 GlassBottomBar
-        // 统一创建、4 个 tab 共用（点按按压上浮，给 LiquidIndicator 做鼓起）；
-        // 不能各 item 自己 remember 一个，否则父级收不到按压状态。
+        // V4.6.16：按压状态用的 interactionSource 由 GlassBottomBar
+        // 统一创建、每个 tab 一个（item 用自己的按压态做按压缩放；父级把
+        // 4 个按压态 OR 起来给 LiquidIndicator 做鼓起）。不能各 item
+        // 自己 remember 一个，否则父级收不到按压状态。
         interactionSource: MutableInteractionSource,
+        // V4.6.16 修（Gemini hydrogen review）：系统减少动效时不放大。
+        reduceMotion: Boolean,
         modifier: Modifier = Modifier,
     ) {
         val tabNavigator = LocalTabNavigator.current
@@ -749,6 +802,16 @@ object HomeScreen : Screen() {
             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
         }
         val indicatorShape = RoundedCornerShape(18.dp)
+
+        // V4.6.16：被按 tab 的图标+文字放大（BiliPai tab 按压 +0.2，这里取 1.1，
+        // 克制）；用鼓起同款弹簧（0.6/250），松手回弹。拖动时按压被 Row 取消，
+        // 不缩放（BiliPai 拖动时的标签缩放是按指示器距离算的另一套机制，不移植）。
+        val itemPressed by interactionSource.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (itemPressed && !reduceMotion) 1.1f else 1f,
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = 250f),
+            label = "tabPressScale",
+        )
 
         Box(
             modifier = modifier
@@ -773,6 +836,10 @@ object HomeScreen : Screen() {
                 //（LiquidIndicator.kt）画在玻璃上；这里只留图标 + 文字，
                 // 颜色仍按选中/未选中区分。
                 modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
