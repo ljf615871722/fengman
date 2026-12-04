@@ -318,6 +318,11 @@ dependencies {
     implementation(libs.haze.blur.materials)
     // V3.4: official Haze Glass — real edge refraction / rim highlight / chromatic aberration.
     implementation(libs.haze.glass)
+    // Fork V4.6.11: Miuix blur — the bottom bar's liquid glass now draws
+    // from a recorded backdrop (rememberLayerBackdrop + drawBackdrop).
+    // Release/RC versions are on Maven Central (Apache-2.0, no auth);
+    // only -SNAPSHOT builds live on GitHub Packages, which we don't use.
+    implementation(libs.miuix.blur)
     // Fork V4: Material filled/outlined icons for the BiliPai-style bottom bar.
     implementation(libs.androidx.compose.materialIconsExtended)
 
