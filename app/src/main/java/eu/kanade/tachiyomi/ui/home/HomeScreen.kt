@@ -115,6 +115,14 @@ private val GlassPillUnselected = Color(0xFFFFFFFF).copy(alpha = 0.72f)
 private val GlassBadgeContainer = Color(0xFFC9B8F0)
 private val GlassBadgeContent = Color(0xFF2A1160)
 
+// ── 底栏占位（V4.6.12）：胶囊 64dp + 底部边距 12dp + 8dp 缓冲 = 84dp ──
+// 四个内屏（书架/更新/历史/浏览）的列表底部 contentPadding 各加这个值，
+// 最后一行才能滑到底栏上方；HomeScreen 容器本身不再留底部 padding，
+// 封面从底栏后面滑过去。数字只在这里定义一处，别处只引用，不许另写 84dp。
+internal val BottomBarCapsuleHeight = 64.dp
+internal val BottomBarBottomMargin = 12.dp
+internal val BottomBarReservePadding = BottomBarCapsuleHeight + BottomBarBottomMargin + 8.dp
+
 object HomeScreen : Screen() {
 
     // CONFLATED：详情页 pop 后 HomeScreen 的收集协程尚未重启，无缓冲 Channel 的 send 会挂起；
@@ -266,19 +274,18 @@ object HomeScreen : Screen() {
                     // purpose. A Scaffold would reserve the bottom-bar
                     // height as content padding, so nothing would ever
                     // scroll behind the pill and the real blur would have
-                    // nothing to blur. Instead the tab content fills the
-                    // whole window (inner screens handle their own status-
-                    // bar insets) and the glass bar floats over it. The
-                    // bottom inset leaves ~20dp of content peeking out from
-                    // under the pill while the last row stays reachable;
-                    // the bar still hides while selecting, via the same
-                    // showBottomNav event as before.
+                    // nothing to blur. The tab content fills the whole
+                    // window (inner screens handle their own status-bar
+                    // insets) and the glass bar floats over it: each inner
+                    // list carries +BottomBarReservePadding (84dp) at the
+                    // bottom, so the last row scrolls clear of the pill
+                    // while covers slide behind the glass; the bar still
+                    // hides while selecting, via the same showBottomNav
+                    // event as before.
                     Box(modifier = Modifier.fillMaxSize()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                // V4.7: 底栏胶囊 76dp + 底部 12dp，留 8dp 缓冲。
-                                .padding(bottom = 96.dp)
                                 .hazeSource(glassHazeState)
                                 .layerBackdrop(barBackdrop)
                                 .nestedScroll(bottomBarScrollConnection),
@@ -293,8 +300,8 @@ object HomeScreen : Screen() {
                                 androidx.compose.animation.slideOutVertically { it },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(horizontal = 14.dp)
-                                .padding(bottom = 12.dp),
+                                .padding(horizontal = 24.dp)
+                                .padding(bottom = BottomBarBottomMargin),
                         ) {
                             GlassBottomBar(glassHazeState, barBackdrop)
                         }
@@ -393,30 +400,34 @@ object HomeScreen : Screen() {
     }
 
     /**
-     * 悬浮胶囊底栏（V4.6.11：Miuix 液态玻璃，照 BiliPai 的做法）。
+     * 悬浮胶囊底栏（Miuix 液态玻璃 + 折射透镜，照 BiliPai 的做法）。
      *
      * 主路（Android 13+，Miuix drawBackdrop 内部要求 RuntimeShader）：
      *   一个 modifier 里做完：colorControls 饱和度 1.5 → blur 16dp →
-     *   表面深紫黑 0.50 → 反光渐变（onDrawSurface）→ 前层亮边（onDrawFront）。
-     *   模糊 16dp 是折中：BiliPai 平衡模式只用 4dp 模糊 + 24dp 折射出液态感；
-     *   折射透镜是 BiliPai 自研 AGSL（GPLv3，不能直接抄），先不上，模糊给到
-     *   16dp 让磨砂本身看得见；饱和度 1.5 是 BiliPai 的 vibrancy 数值，
-     *   防止模糊后颜色发灰。
+     *   lens 折射 24dp → 表面深紫黑 0.50 → 反光渐变（onDrawSurface）→
+     *   前层亮边（onDrawFront）。透镜是 BiliPai 的 LiquidLens.kt
+     *   （Apache-2.0，见 ui/home/LiquidLens.kt），折射高度/量 24dp、
+     *   色散 0，取 BiliPai BALANCED 模式的数值；饱和度 1.5 是 BiliPai
+     *   的 vibrancy 数值，防止模糊后颜色发灰。
      * 兜底（Android 13 以下）：沿用 V4.6.10 的 Haze 三层（模糊 + 压暗层 + 反光）。
      *
      * 底栏现在 4 个 tab：Feed 已彻底删，更多移到书架右上角 ⋮ 菜单（设置）。
-     * 胶囊 76dp、描边、阴影、选中态（中紫底衬 + 浅紫图标 + 加粗文字）都不动。
+     * 胶囊 64dp、两侧边距 24dp、描边、阴影、选中态（中紫底衬 + 浅紫图标 + 加粗文字）。
+     * 底栏占位 76dp（胶囊 64 + 底部边距 12）；内屏列表底部各加
+     * BottomBarReservePadding（84dp，文件头常量），封面从底栏后面滑过。
      */
     @Composable
     private fun GlassBottomBar(
         hazeState: dev.chrisbanes.haze.HazeState,
         backdrop: Backdrop,
     ) {
-        val capsuleHeight = 76.dp
+        val capsuleHeight = BottomBarCapsuleHeight
         val capsuleShape = RoundedCornerShape(capsuleHeight / 2)
         // Miuix drawBackdrop 内部走 RuntimeShader，Android 13 以下不可用。
         val useMiuix = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         val blurRadiusPx = with(LocalDensity.current) { 16.dp.toPx() }
+        // 透镜折射：BiliPai BALANCED 模式数值，高度/量都是 24dp（见 lens-port-prep.md）。
+        val lensRefractionPx = with(LocalDensity.current) { 24.dp.toPx() }
         val rimStrokePx = with(LocalDensity.current) { 1.dp.toPx() }
 
         Box(
@@ -447,6 +458,13 @@ object HomeScreen : Screen() {
                                 effects = {
                                     colorControls(saturation = 1.5f)
                                     blur(blurRadiusPx)
+                                    // 折射透镜：只在 Miuix 路（SDK ≥ 33）走，内部有
+                                    // isRuntimeShaderSupported 兜底；色散 0（BiliPai dock 数值）。
+                                    lens(
+                                        refractionHeight = lensRefractionPx,
+                                        refractionAmount = lensRefractionPx,
+                                        chromaticAberration = 0f,
+                                    )
                                 },
                                 onDrawSurface = {
                                     // 深紫黑底 0.50：颜色定死在这层，不靠模糊参数压。
@@ -581,7 +599,7 @@ object HomeScreen : Screen() {
                             Modifier
                         },
                     )
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {

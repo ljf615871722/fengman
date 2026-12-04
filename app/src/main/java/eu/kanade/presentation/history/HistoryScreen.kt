@@ -25,6 +25,7 @@ import eu.kanade.presentation.history.components.HistoryItem
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.rememberIs24HourSystem
 import eu.kanade.tachiyomi.ui.history.HistoryViewModel
+import eu.kanade.tachiyomi.ui.home.BottomBarReservePadding
 import eu.kanade.tachiyomi.ui.home.rememberGlassHazeState
 import kotlinx.datetime.LocalDate
 import mihon.app.di.appGraph
@@ -39,6 +40,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.presentation.core.util.plus
 
 @Composable
 fun HistoryScreen(
@@ -75,7 +77,7 @@ fun HistoryScreen(
                 scrollBehavior = scrollBehavior,
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = BottomBarReservePadding)) },
     ) { contentPadding ->
         state.list.let {
             if (it == null) {
@@ -125,7 +127,7 @@ private fun HistoryScreenContent(
 
     FastScrollLazyColumn(
         modifier = Modifier.hazeSource(hazeState),
-        contentPadding = contentPadding,
+        contentPadding = contentPadding + PaddingValues(bottom = BottomBarReservePadding),
     ) {
         items(
             items = history,

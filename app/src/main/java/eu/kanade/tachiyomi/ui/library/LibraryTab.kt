@@ -5,6 +5,7 @@ import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -41,6 +42,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
+import eu.kanade.tachiyomi.ui.home.BottomBarReservePadding
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
@@ -64,6 +66,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.plus
 import tachiyomi.source.local.isLocal
 
 data object LibraryTab : Tab {
@@ -164,7 +167,7 @@ data object LibraryTab : Tab {
                     },
                 )
             },
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = BottomBarReservePadding)) },
         ) { contentPadding ->
             when {
                 state.isLoading -> {
@@ -198,7 +201,7 @@ data object LibraryTab : Tab {
                             collapsedGroups = state.collapsedGroups,
                             searchQuery = state.searchQuery,
                             selection = state.selection,
-                            contentPadding = contentPadding,
+                            contentPadding = contentPadding + PaddingValues(bottom = BottomBarReservePadding),
                             currentGroupIndex = state.coercedActiveCategoryIndex,
                             onToggleGroupCollapsed = viewModel::toggleGroupCollapsed,
                             onSortGroup = { key -> viewModel.openSortGroupDialog(key) },
@@ -244,7 +247,7 @@ data object LibraryTab : Tab {
                         categories = state.displayedCategories,
                         searchQuery = state.searchQuery,
                         selection = state.selection,
-                        contentPadding = contentPadding,
+                        contentPadding = contentPadding + PaddingValues(bottom = BottomBarReservePadding),
                         currentPage = state.coercedActiveCategoryIndex,
                         hasActiveFilters = state.hasActiveFilters,
                         showPageTabs = state.showCategoryTabs || !state.searchQuery.isNullOrEmpty(),
