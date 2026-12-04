@@ -385,13 +385,15 @@ object HomeScreen : Screen() {
     /**
      * IT之家风格悬浮胶囊底栏（V4.7 重做）。
      *
-     * 三层，顺序不能换：
-     *   1. glassBlur —— Haze 2.0.1 真模糊，取页面背后的内容（surfaceAlpha 0.80，
-     *      深紫黑底 + 30dp 模糊半径：在米色页上稳稳定住“深色玻璃”，模糊后的
-     *      封面色块仍然一层层透出来，不是一块死色板）；
-     *   2. 玻璃反光 —— 顶部 10% 白 / 底部 12% 黑的垂直渐变，做出玻璃的厚度感，
+     * 四层，顺序不能换：
+     *   1. glassBlur —— Haze 2.0.1 真模糊，取页面背后的内容（30dp 模糊半径，
+     *      模糊后的封面色块仍然一层层透出来）；注意：只靠它压不暗——
+     *      V4.6.9 的 surfaceAlpha 0.80 + tint 0.14 在米色页上出来的还是浅色条，
+     *      深色必须由下面第 2 层定住；
+     *   2. 压暗层 —— 深紫黑底 50% 不透明度，明确盖在模糊之上，把胶囊定成深色；
+     *   3. 玻璃反光 —— 顶部 10% 白 / 底部 12% 黑的垂直渐变，做出玻璃的厚度感，
      *      不遮模糊；
-     *   3. 6 个 tab —— 选中态 = 中紫底衬 + 浅紫 filled 图标 + 加粗浅紫文字。
+     *   4. 6 个 tab —— 选中态 = 中紫底衬 + 浅紫 filled 图标 + 加粗浅紫文字。
      *
      * 与外层 1dp 白色描边 + 22dp 阴影配合，胶囊从页面“浮”起来。
      */
@@ -433,7 +435,15 @@ object HomeScreen : Screen() {
                             surfaceAlpha = 0.80f,
                         ),
                 )
-                // 2) 玻璃反光层（上亮下暗的极淡渐变，只提供质感）
+                // 2) 压暗层：Haze 的 tint 在米色页上压不暗（V4.6.9 截图为证），
+                // 必须有一层明确的深色盖在模糊之上。0.50 是折中点：V4.6.8 用
+                // 0.55 已证实能变深灰、但太平；0.50 + 反光层，模糊的层次还能透出来。
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(GlassPillSurface.copy(alpha = 0.50f), capsuleShape),
+                )
+                // 3) 玻璃反光层（上亮下暗的极淡渐变，只提供质感）
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -448,7 +458,7 @@ object HomeScreen : Screen() {
                             shape = capsuleShape,
                         ),
                 )
-                // 3) 顶层：6 个 tab
+                // 4) 顶层：6 个 tab
                 Row(
                     modifier = Modifier
                         .fillMaxSize()

@@ -191,8 +191,6 @@ data object LibraryTab : Tab {
                         LibraryDynamicContent(
                             groups = state.displayedGroups,
                             listState = viewModel.libraryListState,
-                            hasRestoredPosition = viewModel.libraryPositionRestored,
-                            onPositionRestored = { viewModel.libraryPositionRestored = true },
                             collapsedGroups = state.collapsedGroups,
                             searchQuery = state.searchQuery,
                             selection = state.selection,
