@@ -60,6 +60,9 @@ fun LibraryContent(
     // J2K 同款：跳标签分组未找到时的空态与返回（带默认值兼容旧调用）。
     tagGroupNotFound: Boolean = false,
     onClearTagGroupJump: () -> Unit = {},
+    // V4.6.19：从详情页标签跳进来时，切到与标签同名的分类页。
+    pendingTagGroupJump: String? = null,
+    onTagGroupJumpConsumed: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier.padding(
@@ -125,6 +128,35 @@ fun LibraryContent(
                     }
                 },
             )
+        }
+
+        // V4.6.19：标签跳分组（分页视图）——切到与标签同名的分类页；没有同名分类就不切。
+        // 同长列表：先验全部的分页面都带该标签，验不过说明还是过滤前的数据，等下一轮。
+        LaunchedEffect(pendingTagGroupJump, categories) {
+            val target = pendingTagGroupJump?.trim().takeIf { !it.isNullOrEmpty() } ?: return@LaunchedEffect
+            val categoriesReady = categories.all { category ->
+                getItemsForCategory(category).all { item ->
+                    item.libraryManga.manga.genre?.any { it.equals(target, ignoreCase = true) } == true
+                }
+            }
+            if (!categoriesReady) return@LaunchedEffect
+            val targetIndex = categories.indexOfFirst { it.name.trim().equals(target, ignoreCase = true) }
+            if (targetIndex < 0) {
+                // 没同名分类就不切；但 categories 为空且不是“确实没找到”时是数据还没到，
+                // 等下一轮，免得冷启动时把待跳标记提前消费掉。
+                if (categories.isNotEmpty() || tagGroupNotFound) {
+                    onTagGroupJumpConsumed()
+                }
+                return@LaunchedEffect
+            }
+            if (targetIndex != pagerState.currentPage) {
+                if (kotlin.math.abs(targetIndex - pagerState.currentPage) > 1) {
+                    pagerState.scrollToPage(targetIndex)
+                } else {
+                    pagerState.animateScrollToPage(targetIndex)
+                }
+            }
+            onTagGroupJumpConsumed()
         }
 
         // J2K 同款：跳标签分组未找到时显示专门空态并跳过 pager。

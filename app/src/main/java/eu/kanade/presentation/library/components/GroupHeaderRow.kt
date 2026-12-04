@@ -122,7 +122,8 @@ fun GroupHeaderRow(
                 color = colors.onTertiaryContainer,
                 modifier = Modifier
                     .padding(start = 8.dp)
-                    .clip(shapes.extraSmall)
+                    // Fork V4.6.18：动态标签改成 small，配合新形状比例变成全圆 pill。
+                    .clip(shapes.small)
                     .background(colors.tertiaryContainer)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )

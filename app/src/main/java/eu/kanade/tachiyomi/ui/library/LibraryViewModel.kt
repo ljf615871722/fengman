@@ -139,6 +139,14 @@ class LibraryViewModel(
     // 空态由 tagFilter + 过滤结果在 state 中派生，无需独立 flow。
     private val tagFilter = MutableStateFlow<String?>(null)
 
+    // V4.6.19：标签跳分组的待处理目标 + 回到哪本漫画（从详情页点标签进来时记下）。
+    // pending 由 UI 消费（滚到对应分组后清掉）；returnManga 由返回按钮 / 返回键消费。
+    private val pendingTagJump = MutableStateFlow<String?>(null)
+    private val tagReturnManga = MutableStateFlow<TagReturnManga?>(null)
+
+    /** 从详情页标签跳进来时记下的来处书：id + 标题（标题只用来显示“返回《xxx》”）。 */
+    private data class TagReturnManga(val mangaId: Long, val title: String)
+
     private val selection = MutableStateFlow(emptySet</* Manga */ Long>())
 
     private val dialog = MutableStateFlow<Dialog?>(null)
@@ -263,7 +271,7 @@ class LibraryViewModel(
         // 标签过滤与搜索/选择/弹窗一起打包（嵌套 Pair，避免超出 combine 5 参上限）。
         combine(
             combine(searchQuery, selection, ::Pair),
-            combine(dialog, tagFilter, ::Pair),
+            combine(dialog, tagFilter, pendingTagJump, tagReturnManga, ::TagJumpState),
             ::Pair,
         ),
         combine(activeCategoryIndex, displayPreferences, hasActiveFilters, ::Triple),
@@ -272,9 +280,9 @@ class LibraryViewModel(
         combine(groupSortOverrides, libraryPreferences.hopperPosition.changes(), collapsedGroupKeys, ::Triple),
     ) { library, searchState, indexState, sortAndHopper ->
         // lambda 参数不支持嵌套解构，解构移到函数体内用 val 完成（Kotlin 解构不支持嵌套 pattern）。
-        val (searchAndSelection, dialogAndFilter) = searchState
+        val (searchAndSelection, tagJumpState) = searchState
         val (searchQuery, selection) = searchAndSelection
-        val (dialog, tagFilter) = dialogAndFilter
+        val (dialog, tagFilter, pendingTagJump, tagReturnManga) = tagJumpState
         val (activeCategoryIndex, display, hasActiveFilters) = indexState
         val (overrides, hopperPosition, collapsedGroupKeys) = sortAndHopper
         // 空态派生：正在按标签过滤但一个都没筛到。
@@ -284,6 +292,9 @@ class LibraryViewModel(
             searchQuery = searchQuery,
             tagFilter = tagFilter,
             tagGroupNotFound = tagGroupNotFound,
+            pendingTagGroupJump = pendingTagJump,
+            tagReturnMangaId = tagReturnManga?.mangaId,
+            tagReturnMangaTitle = tagReturnManga?.title,
             selection = selection,
             hasActiveFilters = hasActiveFilters,
             showCategoryTabs = display.showCategoryTabs,
@@ -1089,6 +1100,8 @@ class LibraryViewModel(
     fun search(query: String?) {
         // 手动文本搜索时清掉标签过滤，避免两套筛选叠加。
         tagFilter.update { null }
+        pendingTagJump.update { null }
+        tagReturnManga.update { null }
         searchQuery.update { query }
     }
 
@@ -1096,18 +1109,30 @@ class LibraryViewModel(
      * J2K 同款：点详情标签 → 跳书架按该标签精确过滤（仍按用户自建分类分组）。
      * 过滤在 library flow 中做，找不到匹配时由 state 派生空态提示。
      * 再点同一标签可重新进入；点其它标签替换过滤条件。
+     * V4.6.19：同时记下待跳的分组名（UI 滚到对应分组后清掉）与来处漫画（返回按钮用）。
      */
-    fun jumpToTagGroup(tag: String?) {
+    fun jumpToTagGroup(tag: String?, mangaId: Long? = null, mangaTitle: String? = null) {
         if (tag.isNullOrBlank()) return
         searchQuery.update { null }
         tagFilter.update { tag.trim() }
+        pendingTagJump.update { tag.trim() }
+        tagReturnManga.update {
+            if (mangaId != null && !mangaTitle.isNullOrBlank()) TagReturnManga(mangaId, mangaTitle) else null
+        }
         // 过滤后可能落在任意分类，重置到第一个分类避免停在前一次的空分类页。
         activeCategoryIndex.update { 0 }
     }
 
-    /** 清除标签过滤空态，返回完整书架。 */
+    /** UI 滚到目标分组（或确认没有同名分组）后清掉待处理标记，避免重复跳转。 */
+    fun consumeTagGroupJump() {
+        pendingTagJump.update { null }
+    }
+
+    /** 清除标签过滤空态，返回完整书架；同时清掉待跳标记与来处漫画。 */
     fun clearTagGroupJump() {
         tagFilter.update { null }
+        pendingTagJump.update { null }
+        tagReturnManga.update { null }
     }
 
     fun updateActiveCategoryIndex(index: Int) {
@@ -1257,6 +1282,14 @@ class LibraryViewModel(
         val favoritesById by lazy { favorites.associateBy { it.id } }
     }
 
+    /** combine 打包用：弹窗 + 标签过滤 + 待跳分组 + 来处漫画。 */
+    private data class TagJumpState(
+        val dialog: Dialog?,
+        val tagFilter: String?,
+        val pendingTagJump: String?,
+        val tagReturnManga: TagReturnManga?,
+    )
+
     @Immutable
     data class State(
         val isInitialized: Boolean = false,
@@ -1265,6 +1298,10 @@ class LibraryViewModel(
         // J2K 同款：点标签按标签精确过滤（保持自建分类分组），空态由过滤结果派生。
         val tagFilter: String? = null,
         val tagGroupNotFound: Boolean = false,
+        // V4.6.19：待跳的分组名（UI 消费后清掉）与来处漫画（返回按钮 / 返回键用）。
+        val pendingTagGroupJump: String? = null,
+        val tagReturnMangaId: Long? = null,
+        val tagReturnMangaTitle: String? = null,
         val selection: Set</* Manga */ Long> = setOf(),
         val hasActiveFilters: Boolean = false,
         val showCategoryTabs: Boolean = false,

@@ -1,26 +1,36 @@
 package eu.kanade.presentation.library.components
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.FlipToBack
+import mihon.icons.materialsymbols.rounded.Folder
+import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.SelectAll
+import mihon.icons.materialsymbols.rounded.Settings
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
 
@@ -75,7 +85,6 @@ private fun LibraryRegularToolbar(
     onClickSettings: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
-    val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
     SearchToolbar(
         titleContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -86,11 +95,7 @@ private fun LibraryRegularToolbar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (title.numberOfManga != null) {
-                    Pill(
-                        text = "${title.numberOfManga}",
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = pillAlpha),
-                        fontSize = 14.sp,
-                    )
+                    LibraryCountPill(count = title.numberOfManga)
                 }
             }
         },
@@ -109,18 +114,23 @@ private fun LibraryRegularToolbar(
                     AppBar.OverflowAction(
                         // Fork V4.6.11：原来的更多页，改名设置，从这里进。
                         title = stringResource(MR.strings.label_settings),
+                        icon = MaterialSymbols.Rounded.Settings,
                         onClick = onClickSettings,
                     ),
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_update_library),
+                        icon = MaterialSymbols.Rounded.Refresh,
                         onClick = onClickGlobalUpdate,
                     ),
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_update_category),
+                        icon = MaterialSymbols.Rounded.Folder,
                         onClick = onClickRefresh,
                     ),
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_open_random_manga),
+                        icon = MaterialSymbols.Rounded.Explore,
+                        dividerBefore = true,
                         onClick = onClickOpenRandomManga,
                     ),
                 ),
@@ -128,6 +138,38 @@ private fun LibraryRegularToolbar(
         },
         scrollBehavior = scrollBehavior,
     )
+}
+
+// Fork V4.6.17：总数改成细线描边 pill（透明底、主色描边、数字主色 + 灰字“部”），
+// 替换原来灰底实心 Pill。
+@Composable
+private fun LibraryCountPill(count: Int) {
+    Surface(
+        modifier = Modifier.padding(start = 6.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "$count",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                text = "部",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable

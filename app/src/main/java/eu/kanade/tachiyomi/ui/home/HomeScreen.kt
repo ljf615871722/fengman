@@ -101,6 +101,7 @@ import eu.kanade.tachiyomi.ui.browse.BrowseTab
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
+import eu.kanade.tachiyomi.ui.library.TagGroupJump
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.updates.UpdatesTab
@@ -138,7 +139,8 @@ object HomeScreen : Screen() {
     // 合并通道只保留最新搜索意图，send 永不阻塞（修复标签菜单"搜索书架"点了没反应）。
     private val librarySearchEvent = Channel<String>(Channel.CONFLATED)
     // J2K 同款：点标签跳书架「标签」分组视图并定位该标签组，独立于普通搜索通道。
-    private val libraryTagGroupEvent = Channel<String>(Channel.CONFLATED)
+    // V4.6.19：通道改传 TagGroupJump，带上从哪本漫画来，书架才能显示“返回《xxx》”。
+    private val libraryTagGroupEvent = Channel<TagGroupJump>(Channel.CONFLATED)
     // V4.3: 从漫画详情长按"在书架"按钮跳到某分类；同样改 CONFLATED，避免同类 send 挂起。
     private val openCategoryEvent = Channel<Long>(Channel.CONFLATED)
     private val openTabEvent = Channel<Tab>()
@@ -333,7 +335,7 @@ object HomeScreen : Screen() {
                     // J2K 同款：切到书架并跳到「标签」分组视图定位该标签组
                     libraryTagGroupEvent.receiveAsFlow().collectLatest {
                         goToLibraryTab()
-                        LibraryTab.jumpToTagGroup(it)
+                        LibraryTab.jumpToTagGroup(it.tag, it.mangaId, it.mangaTitle)
                     }
                 }
                 launch {
@@ -936,8 +938,9 @@ object HomeScreen : Screen() {
     }
 
     // J2K 同款：跳到书架「标签」分组视图并定位该标签组
-    suspend fun jumpToTagGroup(tag: String) {
-        libraryTagGroupEvent.send(tag)
+    // V4.6.19：带上从哪本漫画来（可空），书架顶部显示“返回《xxx》”。
+    suspend fun jumpToTagGroup(tag: String, mangaId: Long? = null, mangaTitle: String? = null) {
+        libraryTagGroupEvent.send(TagGroupJump(tag, mangaId, mangaTitle))
     }
 
     // V4.3: 跳到书架的指定分类

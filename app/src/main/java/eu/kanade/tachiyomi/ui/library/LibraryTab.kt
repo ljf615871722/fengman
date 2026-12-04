@@ -5,20 +5,37 @@ import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateTopPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -68,6 +85,13 @@ import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.plus
 import tachiyomi.source.local.isLocal
+
+/** 从详情页标签跳书架的请求：标签 + 来处漫画（返回按钮用，可空）。 */
+data class TagGroupJump(
+    val tag: String,
+    val mangaId: Long? = null,
+    val mangaTitle: String? = null,
+)
 
 data object LibraryTab : Tab {
 
@@ -189,6 +213,10 @@ data object LibraryTab : Tab {
                     )
                 }
                 else -> {
+                    // V4.6.19：标签筛选中的置顶条（标签名 + 返回《xxx》 + 清除），叠在列表上方；
+                    // 列表顶部多留 56dp，免得第一行被条盖住。
+                    val tagBarPadding = if (state.tagFilter != null) PaddingValues(top = 56.dp) else PaddingValues()
+                    Box(modifier = Modifier.fillMaxSize()) {
                     // 动态分组视图：所有分组一个长列表 + 折叠 header。
                     // 原 LibraryContent 分支保留，仅在「所有分类一个长列表」开启时切换。
                     // 四种显示模式（列表/紧凑网格/封面网格/松散网格）在长列表内均生效。
@@ -201,7 +229,7 @@ data object LibraryTab : Tab {
                             collapsedGroups = state.collapsedGroups,
                             searchQuery = state.searchQuery,
                             selection = state.selection,
-                            contentPadding = contentPadding + PaddingValues(bottom = BottomBarReservePadding),
+                            contentPadding = contentPadding + tagBarPadding + PaddingValues(bottom = BottomBarReservePadding),
                             currentGroupIndex = state.coercedActiveCategoryIndex,
                             onToggleGroupCollapsed = viewModel::toggleGroupCollapsed,
                             onSortGroup = { key -> viewModel.openSortGroupDialog(key) },
@@ -239,6 +267,9 @@ data object LibraryTab : Tab {
                             getDisplayMode = { viewModel.getDisplayMode() },
                             getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
                             // J2K 同款：按标签精确过滤后未见匹配时的空态与返回。
+                            tagFilter = state.tagFilter,
+                            pendingTagGroupJump = state.pendingTagGroupJump,
+                            onTagGroupJumpConsumed = viewModel::consumeTagGroupJump,
                             tagGroupNotFound = state.tagGroupNotFound,
                             onClearTagGroupJump = viewModel::clearTagGroupJump,
                         )
@@ -247,7 +278,7 @@ data object LibraryTab : Tab {
                         categories = state.displayedCategories,
                         searchQuery = state.searchQuery,
                         selection = state.selection,
-                        contentPadding = contentPadding + PaddingValues(bottom = BottomBarReservePadding),
+                        contentPadding = contentPadding + tagBarPadding + PaddingValues(bottom = BottomBarReservePadding),
                         currentPage = state.coercedActiveCategoryIndex,
                         hasActiveFilters = state.hasActiveFilters,
                         showPageTabs = state.showCategoryTabs || !state.searchQuery.isNullOrEmpty(),
@@ -280,9 +311,34 @@ data object LibraryTab : Tab {
                         getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
                         getItemsForCategory = { viewModel.getItemsForCategory(it) },
                         // 非长列表视图：标签过滤空态由状态条承载。
+                        // V4.6.19：标签跳分组（分页视图切到同名分类页）。
+                        pendingTagGroupJump = state.pendingTagGroupJump,
+                        onTagGroupJumpConsumed = viewModel::consumeTagGroupJump,
                         tagGroupNotFound = state.tagGroupNotFound,
                         onClearTagGroupJump = viewModel::clearTagGroupJump,
                     )
+                    }
+                    state.tagFilter?.let { tag ->
+                        TagFilterBar(
+                            tag = tag,
+                            returnMangaTitle = state.tagReturnMangaTitle,
+                            onReturnToManga = {
+                                val mangaId = state.tagReturnMangaId
+                                viewModel.clearTagGroupJump()
+                                if (mangaId != null) {
+                                    navigator.push(MangaScreen(mangaId))
+                                }
+                            },
+                            onClear = viewModel::clearTagGroupJump,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(
+                                    top = contentPadding.calculateTopPadding() + 4.dp,
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                ),
+                        )
+                    }
                     }
                 }
             }
@@ -335,10 +391,19 @@ data object LibraryTab : Tab {
             null -> {}
         }
 
-        BackHandler(enabled = state.selectionMode || state.searchQuery != null) {
+        // V4.6.19：标签筛选中按返回——有来处漫画就回到那本书（清掉筛选再打开详情），
+        // 没来处就只清筛选。顺序与搜索一致：多选 > 搜索 > 标签筛选。
+        BackHandler(enabled = state.selectionMode || state.searchQuery != null || state.tagFilter != null) {
             when {
                 state.selectionMode -> viewModel.clearSelection()
                 state.searchQuery != null -> viewModel.search(null)
+                state.tagFilter != null -> {
+                    val mangaId = state.tagReturnMangaId
+                    viewModel.clearTagGroupJump()
+                    if (mangaId != null) {
+                        navigator.push(MangaScreen(mangaId))
+                    }
+                }
             }
         }
 
@@ -356,7 +421,7 @@ data object LibraryTab : Tab {
 
         LaunchedEffect(Unit) {
             launch { queryEvent.receiveAsFlow().collect(viewModel::search) }
-            launch { tagGroupEvent.receiveAsFlow().collectLatest { viewModel.jumpToTagGroup(it) } }
+            launch { tagGroupEvent.receiveAsFlow().collectLatest { viewModel.jumpToTagGroup(it.tag, it.mangaId, it.mangaTitle) } }
             launch { categoryEvent.receiveAsFlow().collectLatest { viewModel.openCategory(it) } }
             launch { requestSettingsSheetEvent.receiveAsFlow().collectLatest { viewModel.showSettingsDialog() } }
         }
@@ -369,8 +434,10 @@ data object LibraryTab : Tab {
     suspend fun search(query: String) = queryEvent.send(query)
 
     // J2K 同款：独立的标签跳分组通道（切 TAG 维度并定位标签组）。
-    private val tagGroupEvent = Channel<String>(Channel.CONFLATED)
-    suspend fun jumpToTagGroup(tag: String) = tagGroupEvent.send(tag)
+    // V4.6.19：带上从哪本漫画来，书架顶部才能显示“返回《xxx》”。
+    private val tagGroupEvent = Channel<TagGroupJump>(Channel.CONFLATED)
+    suspend fun jumpToTagGroup(tag: String, mangaId: Long? = null, mangaTitle: String? = null) =
+        tagGroupEvent.send(TagGroupJump(tag, mangaId, mangaTitle))
 
     // V4.3: 从漫画详情长按"在书架"按钮跳到某分类
     // 与 openCategoryEvent 同为两级串联，第二级也改 CONFLATED，避免 send 挂起。
@@ -380,4 +447,63 @@ data object LibraryTab : Tab {
     // For opening settings sheet in LibraryController
     private val requestSettingsSheetEvent = Channel<Unit>()
     private suspend fun requestOpenSettingsSheet() = requestSettingsSheetEvent.send(Unit)
+}
+
+/**
+ * V4.6.19：标签筛选中的置顶条——左：当前标签；中：从哪本漫画来就显示“返回《xxx》”；
+ * 右：× 清掉筛选。样式走 4.6.17 菜单的磨砂卡片语言（surfaceContainerHigh @ 0.92f）。
+ */
+@Composable
+private fun TagFilterBar(
+    tag: String,
+    returnMangaTitle: String?,
+    onReturnToManga: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "标签：$tag",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (returnMangaTitle != null) {
+                TextButton(
+                    onClick = onReturnToManga,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text(
+                        text = "返回《$returnMangaTitle》",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Close,
+                    contentDescription = "清除标签筛选",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
 }

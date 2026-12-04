@@ -66,6 +66,10 @@ fun LibraryDynamicContent(
     // J2K 同款：按标签精确过滤后未见匹配时的空态与返回（带默认值兼容旧调用）。
     tagGroupNotFound: Boolean = false,
     onClearTagGroupJump: () -> Unit = {},
+    // V4.6.19：从详情页标签跳进来时，滚到与标签同名的分组；tagFilter 用来确认分组已是过滤后的。
+    tagFilter: String? = null,
+    pendingTagGroupJump: String? = null,
+    onTagGroupJumpConsumed: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
@@ -105,13 +109,51 @@ fun LibraryDynamicContent(
         val firstRun = prevSafeIndex == -1
         val indexChanged = prevSafeIndex != safeIndex
         prevSafeIndex = safeIndex
-        if (!firstRun && indexChanged) {
+        // V4.6.19：标签跳转进行中时不抢滚动——目标分组由下面的跳转 effect 负责。
+        if (pendingTagGroupJump == null && !firstRun && indexChanged) {
             val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery, displayMode, columns)
             if (listState.firstVisibleItemIndex != headerIndex) {
                 listState.animateScrollToItem(headerIndex)
             }
         }
         onCurrentGroupIndexChanged(safeIndex)
+    }
+
+    // V4.6.19：标签跳分组——书架里有与标签同名的分组时，直接滚到那个分组头。
+    // 只认过滤后非空的同名分组：先验全部的分组成员都带该标签，验不过说明还是过滤前
+    // 的数据（index 会算错），等下一轮；同名分组不存在也不滚。目标分组被折叠时先展开，
+    // 等下一轮再滚；滚完（或确认不滚）后消费掉标记。
+    LaunchedEffect(pendingTagGroupJump, tagFilter, groups, collapsedGroups) {
+        val target = pendingTagGroupJump?.trim().takeIf { !it.isNullOrEmpty() } ?: return@LaunchedEffect
+        if (tagFilter?.trim().equals(target, ignoreCase = true) != true) return@LaunchedEffect
+        val groupsReady = groups.all { group ->
+            group.items.all { item ->
+                item.libraryManga.manga.genre?.any { it.equals(target, ignoreCase = true) } == true
+            }
+        }
+        if (!groupsReady) return@LaunchedEffect
+        val targetIndex = groups.indexOfFirst { group ->
+            group.label.trim().equals(target, ignoreCase = true) && group.items.isNotEmpty()
+        }
+        if (targetIndex < 0) {
+            // 没同名分组就不滚；但 groups 为空且不是“确实没找到”时是数据还没到，等下一轮，
+            // 免得冷启动时把待跳标记提前消费掉。
+            if (groups.isNotEmpty() || tagGroupNotFound) {
+                onTagGroupJumpConsumed()
+            }
+            return@LaunchedEffect
+        }
+        val targetKey = groups[targetIndex].key
+        if (targetKey in collapsedGroups) {
+            onToggleGroupCollapsed(targetKey)
+            return@LaunchedEffect
+        }
+        val headerIndex = groupHeaderIndex(groups, targetIndex, collapsedGroups, searchQuery, displayMode, columns)
+        if (listState.firstVisibleItemIndex != headerIndex) {
+            listState.scrollToItem(headerIndex)
+        }
+        onCurrentGroupIndexChanged(targetIndex)
+        onTagGroupJumpConsumed()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

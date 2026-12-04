@@ -10,15 +10,16 @@ import androidx.compose.ui.unit.sp
 /**
  * 枫漫 V4.7：全 App 统一的形状 + 字阶（单点注入，所有页面自动生效）。
  *
- * 形状（V4.2「墨卷」方角，保持不变）：全部 0dp 直角，只有底栏胶囊在
- * HomeScreen 里用 RoundedCornerShape 显式覆盖。
+ * 形状（V4.6.18 圆润弧度，取代 V4.2「墨卷」方角）：extraSmall 8dp / small 12dp /
+ * medium 16dp / large 24dp / extraLarge 32dp。只有底栏胶囊在 HomeScreen 里
+ * 用 RoundedCornerShape 显式覆盖。
  */
 internal val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(0.dp),
-    small = RoundedCornerShape(0.dp),
-    medium = RoundedCornerShape(0.dp),
-    large = RoundedCornerShape(0.dp),
-    extraLarge = RoundedCornerShape(0.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 /**

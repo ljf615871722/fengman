@@ -25,7 +25,8 @@ enum class MangaCover(val ratio: Float) {
         data: Any?,
         modifier: Modifier = Modifier,
         contentDescription: String = "",
-        shape: Shape = MaterialTheme.shapes.extraSmall,
+        // Fork V4.6.18：默认形状改成 large（配合全 App 圆角，详情页等处的封面也变圆）。
+        shape: Shape = MaterialTheme.shapes.large,
         onClick: (() -> Unit)? = null,
     ) {
         AsyncImage(

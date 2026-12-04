@@ -158,7 +158,8 @@ class MangaScreen(
                     if (previous is BrowseSourceScreen) {
                         navigator.pop()
                     }
-                    HomeScreen.jumpToTagGroup(tag)
+                    // V4.6.19：带上这本书的 id + 标题，书架顶部显示“返回《xxx》”。
+                    HomeScreen.jumpToTagGroup(tag, mangaId = viewModel.manga.id, mangaTitle = viewModel.manga.title)
                 }
             },
             // V4.4: 长按标签走全局搜索；同样先 pop 再 push，避免详情页盖在 HomeScreen 上时 channel 发送挂起
