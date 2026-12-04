@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -401,19 +402,26 @@ object HomeScreen : Screen() {
      * 内部要求 RuntimeShader）：一个 modifier 里做完：colorControls
      * 饱和度 1.5 → blur 4dp → lens 折射 24dp → 表面主题 surface @ 0.40
      * → 可读性遮罩 @ 0.126 → 反光渐变（onDrawSurface）→ 前层亮边（onDrawFront）。
-     * 底面用主题 surface（浅色 #F4F1EA 米色 / 深色 #171512），BiliPai
-     * BALANCED 的 0.40 alpha；模糊从 16dp 降到 4dp（BiliPai BALANCED），
-     * 透镜折的才是没糊死的内容，液态感才出得来。透镜是 BiliPai 的 LiquidLens.kt
-     * （Apache-2.0，见 ui/home/LiquidLens.kt），折射高度/量 24dp、
-     * 色散 0，取 BiliPai BALANCED 模式的数值；饱和度 1.5 是 BiliPai
-     * 的 vibrancy 数值，防止模糊后颜色发灰。可读性遮罩是 BiliPai 的
-     * contentReadabilityScrim（≈0.126）：浅色补一层白、深色补一层黑，
-     * 深色/浅色封面滑过底栏后面时，图标亮度不至于翻掉。
-     * 兜底（Android 13 以下）：Haze 三层（模糊 + 底面 + 反光），底面同样
-     * 用主题 surface @ 0.40。
-     * 选中态跟主题走：底衬 primaryContainer @ 0.55，图标/文字
-     * onPrimaryContainer（浅色 #2A1160 / 深色 #EBE0FF），未选中
-     * onSurface @ 0.72；描边浅色用黑 @ 0.10、深色用白 @ 0.16。
+     * V4.6.14：洗白 0.48 → 0.20。4.6.13 截图量出来：栏内内容对比度
+     * 只剩约 23%（Bilibili 约 97%），底面 0.40 + 遮罩 0.126 两层白
+     * 把后面封面洗没了。所以底面 alpha 0.40 → 0.20，可读性遮罩整层
+     * 去掉（主路和 Haze 兜底都去掉）；折射 24dp → 32dp，顶到胶囊钳制
+     * 上限（64dp × 0.5）；模糊保持 4dp，两侧边距保持 24dp。
+     * 底面用主题 surface（浅色 #F4F1EA 米色 / 深色 #171512）；模糊
+     * 从 16dp 降到 4dp（BiliPai BALANCED），透镜折的才是没糊死的内容，
+     * 液态感才出得来。透镜是 BiliPai 的 LiquidLens.kt
+     * （Apache-2.0，见 ui/home/LiquidLens.kt），折射高度/量 32dp、
+     * 色散 0；饱和度 1.5 是 BiliPai 的 vibrancy 数值，防止模糊后颜色发灰。
+     * 遮罩去掉后，选中图标靠 primaryContainer 底衬 @ 0.55 护着，对比仍
+     * 在 7:1 以上（深色封面最坏情况约 8.4:1）；未选中图标直接落在玻璃上，
+     * 深色封面后面约 2.4:1，玻璃固有的取舍，Bilibili 同样如此。
+     * 兜底（Android 13 以下）：Haze（模糊 + 底面 + 反光），底面同样
+     * 用主题 surface @ 0.20。
+     * 选中态：共享液态指示器（见 ui/home/LiquidIndicator.kt），一个底衬
+     * 在 4 个 tab 之间弹簧滑动，落点带果冻回弹；颜色沿用 primaryContainer
+     * @ 0.55 底衬 + onPrimaryContainer 图标/文字（浅色 #2A1160 /
+     * 深色 #EBE0FF），未选中 onSurface @ 0.72；描边浅色用黑 @ 0.10、
+     * 深色用白 @ 0.16。
      *
      * 底栏现在 4 个 tab：Feed 已彻底删，更多移到书架右上角 ⋮ 菜单（设置）。
      * 胶囊 64dp、两侧边距 24dp、描边、阴影、选中态（主题 primaryContainer
@@ -433,11 +441,22 @@ object HomeScreen : Screen() {
         // V4.6.13：底面跟主题走（浅色米色 / 深色近黑），isLight 按 surface
         // 亮度判断，图标/描边跟着翻；模糊 16dp → 4dp（BiliPai BALANCED），
         // 透镜折射才看得见，内容也透得过来。
+        // V4.6.14：底面 alpha 0.40 → 0.20，可读性遮罩 0.126 整层去掉——
+        // 4.6.13 截图里底栏后面内容几乎洗白（栏内对比度只剩约 23%），
+        // Bilibili 的栏保留约 97%，总洗白 0.48 → 0.20。
         val barSurface = MaterialTheme.colorScheme.surface
         val isLightBar = barSurface.luminance() > 0.5f
         val blurRadiusPx = with(LocalDensity.current) { 4.dp.toPx() }
-        // 透镜折射：BiliPai BALANCED 模式数值，高度/量都是 24dp（见 lens-port-prep.md）。
-        val lensRefractionPx = with(LocalDensity.current) { 24.dp.toPx() }
+        // 透镜折射：24dp → 32dp（V4.6.13 截图里折射看不见，主因是洗白 0.48
+        // 盖住了折射内容；降洗白后把折射顶到胶囊钳制上限 64dp × 0.5 = 32dp。
+        // 模糊保持 4dp 不动。）
+        val lensRefractionPx = with(LocalDensity.current) { 32.dp.toPx() }
+        // V4.6.14：液态指示器要量胶囊宽（算 tab 槽位宽），onSizeChanged 量；
+        // tab 行两侧内边距 6dp，和下面 Row 的 padding 共用这一个值。
+        val tabRowHorizontalPadding = 6.dp
+        var barWidthPx by remember { mutableStateOf(0f) }
+        val tabNavigator = LocalTabNavigator.current
+        val selectedIndex = TABS.indexOfFirst { it::class == tabNavigator.current::class }.coerceAtLeast(0)
         val rimStrokePx = with(LocalDensity.current) { 1.dp.toPx() }
 
         Box(
@@ -448,6 +467,7 @@ object HomeScreen : Screen() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(capsuleHeight)
+                    .onSizeChanged { barWidthPx = it.width.toFloat() }
                     .shadow(
                         elevation = 22.dp,
                         shape = capsuleShape,
@@ -481,19 +501,13 @@ object HomeScreen : Screen() {
                                     )
                                 },
                                 onDrawSurface = {
-                                    // 底面：主题 surface @ 0.40（BiliPai BALANCED；浅色
-                                    // 米色 / 深色近黑），不再写死深紫黑 0.50。
-                                    drawRect(barSurface.copy(alpha = 0.40f))
-                                    // 可读性遮罩（BiliPai contentReadabilityScrim ≈ 0.126）：
-                                    // 浅色补一层白、深色补一层黑，封面滑过底栏后面时
-                                    // 图标亮度不至于翻掉；只稳亮度，不改玻璃感。
-                                    drawRect(
-                                        color = if (isLightBar) {
-                                            Color.White.copy(alpha = 0.126f)
-                                        } else {
-                                            Color.Black.copy(alpha = 0.126f)
-                                        },
-                                    )
+                                    // 底面：主题 surface @ 0.20（V4.6.14：0.40 → 0.20；
+                                    // 浅色米色 / 深色近黑），不再写死深紫黑 0.50。
+                                    // 可读性遮罩（BiliPai contentReadabilityScrim ≈ 0.126）
+                                    // V4.6.14 整层去掉：它和底面 0.40 叠加洗白 0.48，
+                                    // 4.6.13 截图里底栏后面内容几乎看不见；选中图标
+                                    // 由 primaryContainer 底衬 @ 0.55 护着，对比仍 > 7:1。
+                                    drawRect(barSurface.copy(alpha = 0.20f))
                                     // 玻璃反光：上亮下暗的极淡渐变，只提供质感。
                                     drawRect(
                                         brush = Brush.verticalGradient(
@@ -536,28 +550,16 @@ object HomeScreen : Screen() {
                                 shape = capsuleShape,
                                 tint = barSurface,
                                 blurRadius = 30.dp,
-                                surfaceAlpha = 0.40f,
+                                surfaceAlpha = 0.20f,
                             )
                         },
                     ),
             ) {
                 if (!useMiuix) {
-                    // Haze 兜底：可读性遮罩 + 反光层。底面已由 glassBlur
-                    //（tint = 主题 surface @ 0.40）提供，和 Miuix 路的
-                    // onDrawSurface 一致；再叠一层 0.50 底色会 double，
-                    // 浅色底栏发白、深色底栏发黑。
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                color = if (isLightBar) {
-                                    Color.White.copy(alpha = 0.126f)
-                                } else {
-                                    Color.Black.copy(alpha = 0.126f)
-                                },
-                                shape = capsuleShape,
-                            ),
-                    )
+                    // Haze 兜底：反光层。底面已由 glassBlur
+                    //（tint = 主题 surface @ 0.20）提供，和 Miuix 路的
+                    // onDrawSurface 一致；可读性遮罩 V4.6.14 去掉（同主路）；
+                    // 再叠一层 0.50 底色会 double，浅色底栏发白、深色底栏发黑。
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -573,11 +575,20 @@ object HomeScreen : Screen() {
                             ),
                     )
                 }
+                // V4.6.14：共享液态指示器——一个底衬在 4 个 tab 之间滑动，
+                // 画在玻璃上面、tab 图标下面；位置弹簧 + 落点回弹见 LiquidIndicator.kt。
+                LiquidIndicator(
+                    selectedIndex = selectedIndex,
+                    itemCount = TABS.size,
+                    barWidthPx = barWidthPx,
+                    rowHorizontalPaddingPx = with(LocalDensity.current) { tabRowHorizontalPadding.toPx() },
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
                 // 顶层：4 个 tab
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 6.dp),
+                        .padding(horizontal = tabRowHorizontalPadding),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -639,18 +650,10 @@ object HomeScreen : Screen() {
             contentAlignment = Alignment.Center,
         ) {
             Column(
+                // V4.6.14：每 tab 的静态选中底衬去掉，改由共享液态指示器
+                //（LiquidIndicator.kt）画在玻璃上；这里只留图标 + 文字，
+                // 颜色仍按选中/未选中区分。
                 modifier = Modifier
-                    .clip(indicatorShape)
-                    .then(
-                        // 选中底衬：让“选中”是一个亮块，而不是只靠一点点颜色差
-                        if (selected) {
-                            Modifier
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), indicatorShape)
-                                .border(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.35f), indicatorShape)
-                        } else {
-                            Modifier
-                        },
-                    )
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
