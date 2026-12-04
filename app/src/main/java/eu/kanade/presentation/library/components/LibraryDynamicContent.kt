@@ -49,6 +49,8 @@ fun LibraryDynamicContent(
     contentPadding: PaddingValues,
     currentGroupIndex: Int,
     listState: LazyListState,
+    hasRestoredPosition: Boolean,
+    onPositionRestored: () -> Unit,
     onToggleGroupCollapsed: (String) -> Unit,
     onSortGroup: (String) -> Unit,
     onRefreshGroup: (String) -> Unit,
@@ -85,27 +87,32 @@ fun LibraryDynamicContent(
 
     val safeIndex = currentGroupIndex.coerceIn(0, groups.lastIndex.coerceAtLeast(0))
 
-    // 上一次的 safeIndex：只用来判断「用户是不是主动切换了分类」。
+    // 上一次的 safeIndex：用来区分「页面重建」和「用户切分类」。
+    // LaunchedEffect 在首次组合时也会跑一次——从详情页回来时页面会重建，
+    // 那次绝不能滚动，位置由 listState（已提升到 ViewModel）保持。
+    // V4.6.7 只修了 key，没拦住重建这次，所以 bug 还在。
     var prevSafeIndex by remember { mutableIntStateOf(-1) }
 
     LaunchedEffect(safeIndex) {
-        // 先记下这次的 safeIndex：groups 可能先空后到（加载中），
-        // effect 只在 safeIndex 变化时重跑，空列表那次 return 不能把标记漏了，
-        // 否则用户第一次切分类会被当成「首次组合」而不滚动。
-        val firstRun = prevSafeIndex == -1
-        prevSafeIndex = safeIndex
         if (groups.isEmpty()) return@LaunchedEffect
-        // 书架打开时绝不自动滚动——冷启动也一样：列表就停在顶部，
-        // （从详情页回来时停在 listState 保持的上次位置，listState 已提升到 ViewModel）。
-        // 只有用户主动切换分类（safeIndex 变化）时，才滚到对应分组头。
-        // V4.6.7/V4.6.8 的教训：之前首次组合时 shouldScroll = !hasRestoredPosition，
-        // 冷启动时它是 false，于是 animateScrollToItem 还是把列表从顶部一路滑到
-        // 上次的分类——视频里刚打开 App 就自己下滑，就是这一行。
-        if (!firstRun) {
-            val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery, displayMode, columns)
-            if (listState.firstVisibleItemIndex != headerIndex) {
-                listState.animateScrollToItem(headerIndex)
-            }
+        val headerIndex = groupHeaderIndex(groups, safeIndex, collapsedGroups, searchQuery, displayMode, columns)
+        // 先落标记再滚动：animateScrollToItem 是挂起调用，中途被取消
+        // （比如用户还没等定位完就点进详情页）也不能让返回时再滚一次。
+        // （DeepSeek review 2026-12-04：原来标记写在动画之后，取消就丢了。）
+        val shouldScroll: Boolean
+        if (prevSafeIndex == -1) {
+            // 首次组合：只有 ViewModel 也是首次（刚进书架）时才定位到上次的分类；
+            // 从详情页回来重建时不滚动。
+            shouldScroll = !hasRestoredPosition
+            prevSafeIndex = safeIndex
+            onPositionRestored()
+        } else {
+            // 用户切换分类：滚到对应分组 header。
+            shouldScroll = prevSafeIndex != safeIndex
+            prevSafeIndex = safeIndex
+        }
+        if (shouldScroll && listState.firstVisibleItemIndex != headerIndex) {
+            listState.animateScrollToItem(headerIndex)
         }
         onCurrentGroupIndexChanged(safeIndex)
     }

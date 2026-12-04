@@ -152,6 +152,10 @@ class LibraryViewModel(
     // （放 composable 里用 remember 的话，页面离开组合后状态就丢了）。
     val libraryListState = LazyListState()
 
+    // 书架首次定位标记：LaunchedEffect 在页面重建时也会跑一次，用它区分
+    // 「刚进书架（要定位到上次的分类）」和「从详情页回来（不要动位置）」。
+    var libraryPositionRestored = false
+
     // 新增：隐藏分类集合。低频偏好用 MutableStateFlow 缓存，setter 同步更新，
     // 不进入顶层 combine，避免触及 Kotlin 1.11.0 的 5 flow 上限。
     private val hiddenCategoryIds = MutableStateFlow(libraryPreferences.hiddenCategoryIds.get())
