@@ -171,6 +171,8 @@ data object LibraryTab : Tab {
                     onClickSettings = { tabNavigator.current = MoreTab },
                     searchQuery = state.searchQuery,
                     onSearchQueryChange = viewModel::search,
+                    // Fork V4.6.21：轮换搜索提示（书架真实数据随机挑，空时回落默认提示）。
+                    searchHint = state.searchHint,
                     // For scroll overlay when no tab
                     scrollBehavior = scrollBehavior.takeIf { !state.showCategoryTabs },
                 )

@@ -135,6 +135,18 @@ class LibraryViewModel(
 
     private val searchQuery = MutableStateFlow<String?>(null)
 
+    // Fork V4.6.21：书架搜索框轮换提示（J2K 同款思路，轻量版）。
+    // 从书架自己的数据里随机挑一个图源名 / 标题 / 作者 / 标签，
+    // 搜索框为空时作为 placeholder 显示；书架为空时不显示（null，
+    // 回落默认 placeholder）。只放内存：打开书架（library 流首发）
+    // 或书架数据变化时，若上次生成已超过约 2 小时就重新挑一个。
+    // 不用 WorkManager，不用新 worker，也不写偏好——J2K 把提示存
+    // 偏好是为了跨进程复用，这里每次打开书架重算一次就够了。
+    private val searchHint = MutableStateFlow<String?>(null)
+
+    @Volatile
+    private var lastSearchHintTime = 0L
+
     // J2K 同款：点详情标签 → 按标签精确过滤书架（保持自建分类分组）。
     // 空态由 tagFilter + 过滤结果在 state 中派生，无需独立 flow。
     private val tagFilter = MutableStateFlow<String?>(null)
@@ -251,6 +263,8 @@ class LibraryViewModel(
 
         // Fork (personal use, V2): 数据变化使排序缓存失效。
         onLibraryDataChanged()
+        // Fork V4.6.21：书架数据变化时按约 2 小时间隔轮换搜索提示。
+        maybeRefreshSearchHint(baseItems)
         Library(
             data = data,
             groupedFavorites = filteredFavorites
@@ -278,7 +292,8 @@ class LibraryViewModel(
         // 折叠集合必须直接进 state：CATEGORY 模式下 library.build 不因折叠改变分组内容，
         // 若只靠 library 间接带出，点箭头不会触发 state 重算，折叠/展开就没反应。
         combine(groupSortOverrides, libraryPreferences.hopperPosition.changes(), collapsedGroupKeys, ::Triple),
-    ) { library, searchState, indexState, sortAndHopper ->
+        searchHint,
+    ) { library, searchState, indexState, sortAndHopper, hint ->
         // lambda 参数不支持嵌套解构，解构移到函数体内用 val 完成（Kotlin 解构不支持嵌套 pattern）。
         val (searchAndSelection, tagJumpState) = searchState
         val (searchQuery, selection) = searchAndSelection
@@ -290,6 +305,7 @@ class LibraryViewModel(
         State(
             isLoading = library == null,
             searchQuery = searchQuery,
+            searchHint = hint,
             tagFilter = tagFilter,
             tagGroupNotFound = tagGroupNotFound,
             pendingTagGroupJump = pendingTagJump,
@@ -440,6 +456,58 @@ class LibraryViewModel(
     private fun onLibraryDataChanged() {
         libraryDataVersion++
         sortedIdsCache.clear()
+    }
+
+    /**
+     * Fork V4.6.21：轮换搜索提示。书架为空 → 不显示（null，回落默认 placeholder）。
+     * 提示为空（首次打开）或上次生成超过约 2 小时 → 从当前书架数据里重新随机挑一个。
+     * 在 library 流里调用（Default 线程），只做纯内存随机挑，不挂起、不碰数据库。
+     */
+    private fun maybeRefreshSearchHint(items: List<LibraryItem>) {
+        val now = System.currentTimeMillis()
+        if (items.isEmpty()) {
+            searchHint.value = null
+            lastSearchHintTime = now
+            return
+        }
+        if (searchHint.value != null && now - lastSearchHintTime < SEARCH_HINT_ROTATE_INTERVAL_MS) return
+        searchHint.value = pickSearchHint(items)?.let { "「$it」" }
+        lastSearchHintTime = now
+    }
+
+    /**
+     * J2K 同款随机挑法（轻量版）：图源名 / 标题 / 作者 / 标签四选一。
+     * J2K 还会从最近漫画的标签里挑最热门的一个，标签多时拼两个短标签；
+     * 这里只有书架数据的 genre 列表，就从全部标签里随机挑，标签多时
+     * 一半概率拼两个短标签。标题截断 30 字（J2K 的 chopByWords 同等长度）。
+     * 返回的都是书架里的真实数据，绝不是写死的示例。
+     */
+    private fun pickSearchHint(items: List<LibraryItem>): String? {
+        val mangas = items.map { it.libraryManga.manga }
+        val candidates = listOfNotNull(
+            // 图源名
+            mangas.map { it.source }.distinct().randomOrNull()
+                ?.let { sourceManager.getOrStub(it).name.takeIf { name -> name.isNotBlank() } },
+            // 标题
+            mangas.randomOrNull()?.title?.take(30)?.takeIf { it.isNotBlank() },
+            // 作者
+            mangas.mapNotNull { it.author?.takeIf { author -> author.isNotBlank() } }.randomOrNull(),
+            // 标签
+            pickHintTag(mangas.flatMap { it.genre.orEmpty() }.map { it.trim() }.filter { it.isNotBlank() }),
+        )
+        return candidates.randomOrNull()
+    }
+
+    private fun pickHintTag(tags: List<String>): String? {
+        val distinct = tags.distinct()
+        if (distinct.isEmpty()) return null
+        if (distinct.size > 6 && Random.nextBoolean()) {
+            val shortest = distinct.sortedBy { it.length }
+            val first = shortest.randomOrNull() ?: return null
+            val second = shortest.filter { it != first }.randomOrNull() ?: return null
+            return "$first, $second"
+        }
+        return distinct.randomOrNull()
     }
 
     /**
@@ -1295,6 +1363,8 @@ class LibraryViewModel(
         val isInitialized: Boolean = false,
         val isLoading: Boolean = true,
         val searchQuery: String? = null,
+        // Fork V4.6.21：轮换搜索提示（书架真实数据随机挑，空为 null 时回落默认 placeholder）。
+        val searchHint: String? = null,
         // J2K 同款：点标签按标签精确过滤（保持自建分类分组），空态由过滤结果派生。
         val tagFilter: String? = null,
         val tagGroupNotFound: Boolean = false,
@@ -1374,6 +1444,11 @@ class LibraryViewModel(
             return LibraryToolbarTitle(title, count)
         }
 
+    }
+
+    private companion object {
+        // Fork V4.6.21：搜索提示轮换间隔，约 2 小时（J2K 同款间隔）。
+        const val SEARCH_HINT_ROTATE_INTERVAL_MS = 2 * 60 * 60 * 1000L
     }
 }
 

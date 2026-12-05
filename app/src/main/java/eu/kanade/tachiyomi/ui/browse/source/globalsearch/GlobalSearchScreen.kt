@@ -67,6 +67,8 @@ class GlobalSearchScreen(
                 onToggleResults = viewModel::toggleFilterResults,
                 onCycleSortMode = viewModel::cycleSortMode,
                 onToggleGroupByTitle = viewModel::toggleGroupByTitle,
+                // V4.6.21：取源范围开关
+                onToggleOnlySearchPinned = viewModel::toggleOnlySearchPinned,
                 onSelectHistory = { query ->
                     viewModel.updateSearchQuery(query)
                     viewModel.search()

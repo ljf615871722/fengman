@@ -110,6 +110,12 @@ class SourcePreferences(
         false,
     )
 
+    // V4.6.21：全局搜索取源范围（J2K onlySearchPinned 的同款行为）：true 只搜置顶源，false 搜全部启用源（默认）
+    val globalSearchOnlyPinned: Preference<Boolean> = preferenceStore.getBoolean(
+        Preference.appStateKey("global_search_only_pinned"),
+        false,
+    )
+
     val migrationSources: Preference<List<Long>> = preferenceStore.getLongArray("migration_sources", emptyList())
 
     val migrationFlags: Preference<Set<MigrationFlag>> = preferenceStore.getObjectFromInt(

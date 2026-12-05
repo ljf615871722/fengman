@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.GlobalSearchCardRow
@@ -25,6 +26,7 @@ import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchToolbar
+import eu.kanade.presentation.browse.components.InLibraryBadge
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.MergedResult
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchItemResult
@@ -58,6 +60,8 @@ fun GlobalSearchScreen(
     onSelectHistory: (String) -> Unit = {},
     onClearHistory: () -> Unit = {},
     onLoadMore: (Source) -> Unit = {},
+    // V4.6.21：取源范围开关（真·只搜置顶源），切换后立即重搜
+    onToggleOnlySearchPinned: () -> Unit = {},
 ) {
     Scaffold(
         topBar = { scrollBehavior ->
@@ -97,6 +101,9 @@ fun GlobalSearchScreen(
             groupByTitle = state.groupByTitle,
             mergedResults = state.mergedResults,
             onLoadMore = onLoadMore,
+            // V4.6.21：取源范围开关
+            onlySearchPinned = state.onlySearchPinned,
+            onToggleOnlySearchPinned = onToggleOnlySearchPinned,
         )
     }
 }
@@ -150,10 +157,30 @@ internal fun GlobalSearchContent(
     groupByTitle: Boolean = false,
     mergedResults: List<MergedResult> = emptyList(),
     onLoadMore: (Source) -> Unit = {},
+    // V4.6.21：取源范围开关
+    onlySearchPinned: Boolean = false,
+    onToggleOnlySearchPinned: () -> Unit = {},
 ) {
     LazyColumn(
         contentPadding = contentPadding,
     ) {
+        // V4.6.21：取源范围开关（真·只搜置顶源）。常驻在快捷筛选条上方，合并视图里也可见；
+        // 它决定搜哪些源，和下面按源筛选的 SourceQuickChips（只过滤显示）不是一回事。
+        item(key = "only_pinned_scope") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = onlySearchPinned,
+                    onClick = onToggleOnlySearchPinned,
+                    label = { Text(stringResource(MR.strings.label_global_search_pinned_only)) },
+                )
+            }
+        }
+
         // V4.5：合并视图（同书跨源聚合），不展示来源快捷条
         if (groupByTitle) {
             if (mergedResults.isEmpty()) {
@@ -256,11 +283,28 @@ private fun MergedResultItem(
             .padding(horizontal = 12.dp, vertical = 5.dp)
             .clickable { onClickItem(merged.manga) },
     ) {
-        Text(
-            text = merged.manga.title,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = merged.manga.title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            // V4.6.21：合并视图的在书架标记（组内任一源的条目在书架即显示，复用单源行的 InLibraryBadge；
+            // 文案复用已有的 in_library“在书架中”，不用新加文案）
+            if (merged.inLibrary) {
+                InLibraryBadge(enabled = true)
+                Text(
+                    text = stringResource(MR.strings.in_library),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
         Text(
             text = "${merged.totalCount} 个源有",
             style = MaterialTheme.typography.bodySmall,

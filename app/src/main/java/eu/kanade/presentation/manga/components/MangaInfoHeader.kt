@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -202,19 +201,63 @@ fun MangaActionRow(
         }
     }
 
+    // V4.6.21: J2K 同款——已在书架时单击 ❤️ 弹出菜单，长按直接开分类表
+    var showFavoriteMenu by remember { mutableStateOf(false) }
     Row(modifier = modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp)) {
-        MangaActionButton(
-            title = if (favorite) {
-                stringResource(MR.strings.in_library)
-            } else {
-                stringResource(MR.strings.add_to_library)
-            },
-            icon = if (favorite) MaterialSymbols.RoundedFilled.Favorite else MaterialSymbols.Rounded.Favorite,
-            color = if (favorite) MaterialTheme.colorScheme.primary else defaultActionButtonColor,
-            onClick = onAddToLibraryClicked,
-            // V4.3: 已在书架时长按跳分类；不在书架时保持原有的长按编辑分类
-            onLongClick = onJumpToCategory.takeIf { favorite } ?: onEditCategory,
-        )
+        Box(modifier = Modifier.weight(1f)) {
+            MangaActionButton(
+                title = if (favorite) {
+                    stringResource(MR.strings.in_library)
+                } else {
+                    stringResource(MR.strings.add_to_library)
+                },
+                icon = if (favorite) MaterialSymbols.RoundedFilled.Favorite else MaterialSymbols.Rounded.Favorite,
+                color = if (favorite) MaterialTheme.colorScheme.primary else defaultActionButtonColor,
+                onClick = {
+                    if (favorite) {
+                        showFavoriteMenu = true
+                    } else {
+                        onAddToLibraryClicked()
+                    }
+                },
+                // V4.6.21: 长按改分类表（J2K 同款）；V4.3 的跳分类收进单击菜单
+                onLongClick = onEditCategory,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DropdownMenu(
+                expanded = showFavoriteMenu,
+                onDismissRequest = { showFavoriteMenu = false },
+            ) {
+                if (favorite) {
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(MR.strings.remove_from_library)) },
+                        onClick = {
+                            showFavoriteMenu = false
+                            // 已在书架时 onAddToLibraryClicked 就是弹移出确认框
+                            onAddToLibraryClicked()
+                        },
+                    )
+                }
+                if (onEditCategory != null) {
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(MR.strings.action_edit_categories)) },
+                        onClick = {
+                            showFavoriteMenu = false
+                            onEditCategory()
+                        },
+                    )
+                }
+                if (onJumpToCategory != null) {
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(MR.strings.action_jump_to_category)) },
+                        onClick = {
+                            showFavoriteMenu = false
+                            onJumpToCategory()
+                        },
+                    )
+                }
+            }
+        }
         MangaActionButton(
             title = when (nextUpdateDays) {
                 null -> stringResource(MR.strings.not_applicable)
@@ -228,6 +271,7 @@ fun MangaActionRow(
             icon = MaterialSymbols.Rounded.HourglassEmpty,
             color = if (isUserIntervalMode) MaterialTheme.colorScheme.primary else defaultActionButtonColor,
             onClick = { onEditIntervalClicked?.invoke() },
+            modifier = Modifier.weight(1f),
         )
         MangaActionButton(
             title = if (trackingCount == 0) {
@@ -238,6 +282,7 @@ fun MangaActionRow(
             icon = if (trackingCount == 0) MaterialSymbols.Rounded.Sync else MaterialSymbols.Rounded.Check,
             color = if (trackingCount == 0) defaultActionButtonColor else MaterialTheme.colorScheme.primary,
             onClick = onTrackingClicked,
+            modifier = Modifier.weight(1f),
         )
         if (onWebViewClicked != null) {
             MangaActionButton(
@@ -246,6 +291,7 @@ fun MangaActionRow(
                 color = defaultActionButtonColor,
                 onClick = onWebViewClicked,
                 onLongClick = onWebViewLongClicked,
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -317,8 +363,8 @@ fun ExpandableMangaDescription(
                         },
                     )
                     DropdownMenuItem(
-                        // J2K 同款菜单：搜索当前漫画的画源（本源内按标签搜索）
-                        text = { Text(text = "搜索当前漫画的画源") },
+                        // J2K 同款菜单：搜索当前漫画图源（本源内按标签搜索）
+                        text = { Text(text = "搜索当前漫画图源") },
                         onClick = {
                             onTagSearch(tagSelected)
                             showMenu = false
@@ -767,16 +813,17 @@ private fun TagsChip(
 }
 
 @Composable
-private fun RowScope.MangaActionButton(
+private fun MangaActionButton(
     title: String,
     icon: ImageVector,
     color: Color,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     TextButton(
         onClick = onClick,
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
         onLongClick = onLongClick,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

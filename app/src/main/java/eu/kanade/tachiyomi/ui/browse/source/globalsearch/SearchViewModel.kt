@@ -31,11 +31,14 @@ import tachiyomi.source.local.isLocal
 /**
  * V4.5 全局搜索优化：跨源合并视图里的一本书。
  * manga 取第一个源的条目做封面/标题；sources 是拥有这本书的源列表。
+ * V4.6.21：inLibrary 表示同组任一源的条目已在书架（各条目都经过 networkToLocalManga，
+ * favorite 已是本地真实值）；只覆盖组内源，不做跨源书名查重。
  */
 data class MergedResult(
     val manga: Manga,
     val sources: List<Source>,
     val totalCount: Int,
+    val inLibrary: Boolean = false,
 )
 
 /** 标题归一化：仅去空格/标点 + 小写，不做模糊，避免误合不同作品。 */
@@ -57,6 +60,9 @@ private fun buildMergedResults(items: Map<Source, SearchItemResult>): List<Merge
             manga = entries.first().second,
             sources = entries.map { it.first }.distinctBy { it.id },
             totalCount = entries.size,
+            // V4.6.21：组内任一源的条目在书架即算在书架（merged.manga 只取第一个源的条目，
+            // 它的 favorite 会漏掉书架副本在其它源名下的情况）
+            inLibrary = entries.any { it.second.favorite },
         )
     }.sortedByDescending { it.totalCount }
 }
@@ -136,12 +142,19 @@ abstract class SearchViewModel(
                 state.update { it.copy(groupByTitle = enabled) }
             }
         }
+        // V4.6.21：取源范围偏好收集，改动即时反映到 State（重搜由 toggleOnlySearchPinned 触发）
+        viewModelScope.launch {
+            preferences.globalSearchOnlyPinned.changes().collectLatest { onlyPinned ->
+                state.update { it.copy(onlySearchPinned = onlyPinned) }
+            }
+        }
         // 同步初始值（changes() 不保证立即发射）
         state.update {
             it.copy(
                 history = parseHistory(preferences.globalSearchHistory.get()),
                 sortMode = preferences.globalSearchSortMode.get(),
                 groupByTitle = preferences.globalSearchGroupByTitle.get(),
+                onlySearchPinned = preferences.globalSearchOnlyPinned.get(),
                 pinnedSourceIds = pinnedSources,
             )
         }
@@ -183,15 +196,24 @@ abstract class SearchViewModel(
     private suspend fun getSelectedSources(): List<Source> {
         val enabledSources = getEnabledSources()
 
+        // V4.6.21：取源范围（J2K onlySearchPinned）：开时只取置顶源去搜；关时取全部启用源。
+        // 注意这和 SourceFilter（显示过滤）是两回事：这里决定搜哪些源，那里只决定显示哪些已搜结果。
+        // 用 state.pinnedSourceIds，和显示过滤读同一集合（目前两者都是 init 时的快照，行为一致）。
+        val scopedSources = if (state.value.onlySearchPinned) {
+            enabledSources.filter { "${it.id}" in state.value.pinnedSourceIds }
+        } else {
+            enabledSources
+        }
+
         val filter = extensionFilter
         if (filter.isNullOrEmpty()) {
-            return enabledSources
+            return scopedSources
         }
 
         return extensionManager.getLoadedExtensions()
             .filter { it.pkgName == filter }
             .flatMap { it.sources }
-            .filter { it in enabledSources }
+            .filter { it in scopedSources }
     }
 
     fun updateSearchQuery(query: String?) {
@@ -251,6 +273,16 @@ abstract class SearchViewModel(
         preferences.globalSearchSortMode.set(mode)
     }
 
+    /** V4.6.21：取源范围开关（真·只搜置顶源）：切换后按当前关键词立即重搜。
+     * 先同步写 State 再调 search()，避免等偏好 changes() 回流的竞态；lastQuery 清空以绕过同词去重。 */
+    fun toggleOnlySearchPinned() {
+        val newValue = !state.value.onlySearchPinned
+        preferences.globalSearchOnlyPinned.set(newValue)
+        state.update { it.copy(onlySearchPinned = newValue) }
+        lastQuery = null
+        search()
+    }
+
     /** V4.5：跨源合并去重开关。 */
     fun toggleGroupByTitle() {
         preferences.globalSearchGroupByTitle.toggle()
@@ -267,6 +299,7 @@ abstract class SearchViewModel(
         if (query.isNullOrBlank()) return
 
         // V4.5：同一关键词不重复搜索；来源筛选切换不再触发 search()
+        // V4.6.21：取源范围切换会先清空 lastQuery 再调 search()，所以这里仍能重搜
         if (this.lastQuery == query) return
         this.lastQuery = query
 
@@ -276,6 +309,7 @@ abstract class SearchViewModel(
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             val sources = getSelectedSources()
             // V4.5：始终搜全部启用源，结果全量缓存；PinnedOnly/All 只影响显示过滤
+            // V4.6.21：上面这句只在取源范围关时成立；开时 getSelectedSources() 只返回置顶源
             updateItems(sources.associateWith { SearchItemResult.Loading })
 
             sources.map { source ->
@@ -386,6 +420,8 @@ abstract class SearchViewModel(
         val history: List<String> = emptyList(),
         val sortMode: Int = 0,
         val groupByTitle: Boolean = false,
+        // V4.6.21：取源范围（J2K onlySearchPinned）：true 只搜置顶源，false 搜全部启用源
+        val onlySearchPinned: Boolean = false,
         val pinnedSourceIds: Set<String> = emptySet(),
     ) {
         val progress: Int = items.count { it.value !is SearchItemResult.Loading }

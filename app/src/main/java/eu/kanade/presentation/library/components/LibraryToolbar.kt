@@ -12,6 +12,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,10 +23,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.QueryStats
 import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.FlipToBack
@@ -50,6 +56,9 @@ fun LibraryToolbar(
     onClickSettings: () -> Unit,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
+    // Fork V4.6.21：轮换搜索提示（书架真实数据随机挑），搜索框为空时当 placeholder；
+    // 为 null 时 SearchToolbar 回落默认提示。
+    searchHint: String? = null,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) = when {
     selectedCount > 0 -> LibrarySelectionToolbar(
@@ -63,6 +72,7 @@ fun LibraryToolbar(
         hasFilters = hasActiveFilters,
         searchQuery = searchQuery,
         onSearchQueryChange = onSearchQueryChange,
+        searchHint = searchHint,
         onClickFilter = onClickFilter,
         onClickRefresh = onClickRefresh,
         onClickGlobalUpdate = onClickGlobalUpdate,
@@ -78,6 +88,7 @@ private fun LibraryRegularToolbar(
     hasFilters: Boolean,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
+    searchHint: String? = null,
     onClickFilter: () -> Unit,
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
@@ -85,6 +96,10 @@ private fun LibraryRegularToolbar(
     onClickSettings: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
+    // Fork V4.6.21：搜索打开时，右上角多一个可视化查询构造器入口（J2K 同款），
+    // 点字段就把 token 追加到搜索框里。
+    var showSearchBuilder by remember { mutableStateOf(false) }
+
     SearchToolbar(
         titleContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -101,10 +116,21 @@ private fun LibraryRegularToolbar(
         },
         searchQuery = searchQuery,
         onChangeSearchQuery = onSearchQueryChange,
+        // Fork V4.6.21：搜索框为空时显示轮换提示（为 null 时用默认提示）。
+        placeholderText = searchHint,
         actions = {
             val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
             AppBarActions(
-                listOf(
+                listOfNotNull(
+                    if (searchQuery != null) {
+                        AppBar.Action(
+                            title = stringResource(MR.strings.action_library_search_builder),
+                            icon = MaterialSymbols.Rounded.QueryStats,
+                            onClick = { showSearchBuilder = true },
+                        )
+                    } else {
+                        null
+                    },
                     AppBar.Action(
                         title = stringResource(MR.strings.action_filter),
                         icon = MaterialSymbols.Rounded.FilterList,
@@ -139,6 +165,21 @@ private fun LibraryRegularToolbar(
         },
         scrollBehavior = scrollBehavior,
     )
+
+    if (showSearchBuilder && searchQuery != null) {
+        AdaptiveSheet(onDismissRequest = { showSearchBuilder = false }) {
+            LibrarySearchBuilderSheet(
+                onInsertToken = { token ->
+                    val current = searchQuery.orEmpty()
+                    onSearchQueryChange(
+                        if (current.isBlank()) token else "${current.trimEnd()} $token",
+                    )
+                    showSearchBuilder = false
+                },
+                onDismiss = { showSearchBuilder = false },
+            )
+        }
+    }
 }
 
 // Fork V4.6.17：总数改成细线描边 pill（透明底、主色描边、数字主色 + 灰字“部”），

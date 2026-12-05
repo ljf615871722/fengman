@@ -431,9 +431,18 @@ class MangaScreen(
         }
 
         val previousController = navigator.items[navigator.size - 2]
-        if (previousController is BrowseSourceScreen && source is HttpSource) {
-            navigator.pop()
-            previousController.searchGenre(genreName)
+        if (source is HttpSource) {
+            val previousBrowse = previousController as? BrowseSourceScreen
+            if (previousBrowse != null && previousBrowse.sourceId == source.id) {
+                navigator.pop()
+                previousBrowse.searchGenre(genreName)
+            } else {
+                // V4.6.21: 从书架/全局搜索等页面进详情时，之前退化成搜书架；
+                // 现在直接打开该图源的浏览页并按标签搜。
+                val browseScreen = BrowseSourceScreen(source.id, null)
+                navigator.push(browseScreen)
+                browseScreen.searchGenre(genreName)
+            }
         } else {
             performSearch(navigator, genreName, global = false)
         }
