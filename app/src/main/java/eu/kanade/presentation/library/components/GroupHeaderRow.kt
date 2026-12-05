@@ -5,7 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -26,14 +24,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import mihon.icons.materialsymbols.MaterialSymbols
-import mihon.icons.materialsymbols.automirroredrounded.Sort
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
-import mihon.icons.materialsymbols.rounded.Refresh
 
 /**
- * 分组吸顶标题行：左侧折叠箭头 + 组名 + 数量角标 +「动态」标签，
- * 右侧排序 / 刷新两个 44.dp 图标按钮。
+ * 分组吸顶标题行：左侧折叠箭头 + 组名 + 数量角标 +「动态」标签。
+ * （Boss 2026-12-05：右侧排序 / 刷新两个按钮删了——刷新只是重排不是检查更新，
+ * 排序是唯一单组排序入口但只存内存、重启就没；两个都用不上。）
  *
  * [collapsed] 为 false 时，子元素外部的 AnimatedVisibility 可平滑收起/展开附属内容；
  * 本组件自身仅负责标题行的渲染与点击回调。
@@ -45,8 +42,6 @@ fun GroupHeaderRow(
     isDynamic: Boolean,
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
-    onSort: () -> Unit,
-    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -128,51 +123,5 @@ fun GroupHeaderRow(
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 8.dp),
-        ) {
-            HeaderIconButton(
-                icon = MaterialSymbols.AutoMirroredRounded.Sort,
-                description = "排序",
-                onClick = onSort,
-            )
-            HeaderIconButton(
-                icon = MaterialSymbols.Rounded.Refresh,
-                description = "刷新",
-                onClick = onRefresh,
-            )
-        }
-    }
-}
-
-/** 标题行图标按钮：44.dp 最小点击区，与 CategoryHopper 内按钮规格一致。 */
-@Composable
-private fun HeaderIconButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = description
-                role = Role.Button
-            },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
     }
 }

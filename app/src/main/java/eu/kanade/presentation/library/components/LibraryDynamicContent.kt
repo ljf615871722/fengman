@@ -51,8 +51,6 @@ fun LibraryDynamicContent(
     currentGroupIndex: Int,
     listState: LazyListState,
     onToggleGroupCollapsed: (String) -> Unit,
-    onSortGroup: (String) -> Unit,
-    onRefreshGroup: (String) -> Unit,
     onRefresh: suspend () -> Boolean,
     onCurrentGroupIndexChanged: (Int) -> Unit,
     onClickManga: (Long) -> Unit,
@@ -275,8 +273,6 @@ fun LibraryDynamicContent(
                             isDynamic = group.isDynamic,
                             collapsed = group.key in collapsedGroups,
                             onToggleCollapse = { onToggleGroupCollapsed(group.key) },
-                            onSort = { onSortGroup(group.key) },
-                            onRefresh = { onRefreshGroup(group.key) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

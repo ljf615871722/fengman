@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知小图标：白色 F 剪影（v3 折角 F 的单色版，折角并入剪影）。
+     状态栏小图标只能是单色剪影（系统会按主题染色），所以这里不用渐变。
+     形状与开屏矢量 ic_fengman_splash 同源：米白 F 路径 + 折角四边形，都填白色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="432"
+    android:viewportHeight="432">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M118,98 L314,98 L314,148 L168,148 L168,196 L304,196 L272,246 L168,246 L168,338 L118,338 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M314,98 L314,152 L246,196 L246,148 Z" />
+</vector>

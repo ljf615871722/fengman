@@ -301,8 +301,6 @@ data object LibraryTab : Tab {
                             contentPadding = contentPadding + topBarsPadding + PaddingValues(bottom = BottomBarReservePadding),
                             listState = viewModel.singleColumnListState,
                             onToggleCollapse = viewModel::toggleGroupCollapsed,
-                            onSortGroup = { key -> viewModel.openSortGroupDialog(key) },
-                            onRefreshGroup = { key -> viewModel.refreshGroup(key) },
                             onRefresh = { onClickRefresh(state.activeCategory) },
                             onClickManga = { navigator.push(MangaScreen(it)) },
                             onContinueReadingClicked = { it: LibraryManga ->
@@ -337,8 +335,6 @@ data object LibraryTab : Tab {
                             contentPadding = contentPadding + topBarsPadding + PaddingValues(bottom = BottomBarReservePadding),
                             currentGroupIndex = state.coercedActiveCategoryIndex,
                             onToggleGroupCollapsed = viewModel::toggleGroupCollapsed,
-                            onSortGroup = { key -> viewModel.openSortGroupDialog(key) },
-                            onRefreshGroup = { key -> viewModel.refreshGroup(key) },
                             onRefresh = { onClickRefresh(state.activeCategory) },
                             onCurrentGroupIndexChanged = viewModel::updateActiveCategoryIndex,
                             onClickManga = { navigator.push(MangaScreen(it)) },

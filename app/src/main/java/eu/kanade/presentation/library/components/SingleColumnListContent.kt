@@ -76,8 +76,6 @@ fun SingleColumnListContent(
     contentPadding: PaddingValues,
     listState: LazyListState,
     onToggleCollapse: (String) -> Unit,
-    onSortGroup: (String) -> Unit,
-    onRefreshGroup: (String) -> Unit,
     onRefresh: suspend () -> Boolean,
     onClickManga: (Long) -> Unit,
     onContinueReadingClicked: ((LibraryManga) -> Unit)?,
@@ -151,8 +149,6 @@ fun SingleColumnListContent(
                             isDynamic = false,
                             collapsed = key in collapsedKeys,
                             onToggleCollapse = { onToggleCollapse(key) },
-                            onSort = { onSortGroup(key) },
-                            onRefresh = { onRefreshGroup(key) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 启动图标前景层：Boss 定稿的金色 H + 熟女侧脸负空间（2026-12-02），紫底，432×432 位图。背景为纯紫色，保证任意桌面遮罩形状下都是紫色。 -->
+<!-- 启动图标前景层：v3 折角 F（Boss 2026-12-05 定稿），米白 F + 右上角紫蓝折角，墨黑底，432×432 位图。背景为同色墨黑，保证任意桌面遮罩形状下都是墨黑。 -->
 <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
     android:src="@drawable/ic_launcher_foreground_bitmap"
     android:gravity="fill" />
