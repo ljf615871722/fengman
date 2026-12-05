@@ -135,7 +135,7 @@ fun CategoryPickerSheet(
                 if (query.isBlank()) {
                     if (pinnedEntries.isNotEmpty()) {
                         item { SectionLabel(text = "置顶分组") }
-                        items(pinnedEntries, key = { it.category.id }) { entry ->
+                        items(pinnedEntries, key = { "pinned:${it.category.id}" }) { entry ->
                             CategoryPickerRow(
                                 entry = entry,
                                 isCurrent = entry.category.id == currentCategoryId,
@@ -147,7 +147,7 @@ fun CategoryPickerSheet(
                     }
                     if (recentEntries.isNotEmpty()) {
                         item { SectionLabel(text = "最近打开") }
-                        items(recentEntries, key = { it.category.id }) { entry ->
+                        items(recentEntries, key = { "recent:${it.category.id}" }) { entry ->
                             CategoryPickerRow(
                                 entry = entry,
                                 isCurrent = entry.category.id == currentCategoryId,
@@ -158,7 +158,7 @@ fun CategoryPickerSheet(
                         }
                     }
                     item { SectionLabel(text = "全部分组") }
-                    items(entries, key = { it.category.id }) { entry ->
+                    items(entries, key = { "all:${it.category.id}" }) { entry ->
                         CategoryPickerRow(
                             entry = entry,
                             isCurrent = entry.category.id == currentCategoryId,
@@ -168,7 +168,7 @@ fun CategoryPickerSheet(
                         )
                     }
                 } else if (filteredEntries.isNotEmpty()) {
-                    items(filteredEntries, key = { it.category.id }) { entry ->
+                    items(filteredEntries, key = { "filtered:${it.category.id}" }) { entry ->
                         CategoryPickerRow(
                             entry = entry,
                             isCurrent = entry.category.id == currentCategoryId,
