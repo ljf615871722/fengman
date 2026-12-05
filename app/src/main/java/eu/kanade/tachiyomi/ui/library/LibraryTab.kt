@@ -161,7 +161,7 @@ data object LibraryTab : Tab {
         val groupFilter by viewModel.groupFilter.collectAsStateWithLifecycle()
         val aliasLookupState by viewModel.aliasLookupState.collectAsStateWithLifecycle()
         val isAuthorGridView by settingsViewModel.libraryPreferences.authorGridView.asState(scope)
-        // P3: 单列视图开关（持久化；与作者网格互斥，切换逻辑在下面的 onCycleLibraryView）。
+        // P3: 单列视图开关（持久化；与作者网格互斥，切换在显示设置里）。
         val isSingleColumnView by settingsViewModel.libraryPreferences.singleColumnListView.asState(scope)
         LaunchedEffect(showGlobalSearch) {
             if (showGlobalSearch) globalSearchViewModel.setQuery("")
@@ -219,19 +219,6 @@ data object LibraryTab : Tab {
                     searchHint = state.searchHint,
                     // P1: 全局搜索入口。
                     onClickGlobalSearch = { showGlobalSearch = true },
-                    // P1→P3: 书架视图三态循环（分组列表 → 作者网格 → 单列 → 分组列表）。
-                    onCycleLibraryView = {
-                        when {
-                            isSingleColumnView -> settingsViewModel.libraryPreferences.singleColumnListView.set(false)
-                            isAuthorGridView -> {
-                                settingsViewModel.libraryPreferences.authorGridView.set(false)
-                                settingsViewModel.libraryPreferences.singleColumnListView.set(true)
-                            }
-                            else -> settingsViewModel.libraryPreferences.authorGridView.set(true)
-                        }
-                    },
-                    isAuthorGridView = isAuthorGridView,
-                    isSingleColumnView = isSingleColumnView,
                     // P1: 网格视图开着时不显示组内筛选入口（网格不受筛选影响）。
                     // P3: 单列视图同样不显示（单列是全部分组总览，组内筛选只对当前分组生效）。
                     onClickGroupFilter = if (isAuthorGridView || isSingleColumnView) null else ({ showGroupFilter = true }),
@@ -490,6 +477,9 @@ data object LibraryTab : Tab {
                     onDismissRequest = onDismissRequest,
                     viewModel = settingsViewModel,
                     category = state.activeCategory,
+                    // 顶栏整理：作者网格 / 单列视图不看显示模式，那 4 个模式
+                    // 在这两个视图里变灰、不可点。
+                    isDisplayModeEnabled = !isAuthorGridView && !isSingleColumnView,
                 )
             }
             is LibraryViewModel.Dialog.ChangeCategory -> {

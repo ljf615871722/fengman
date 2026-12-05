@@ -80,6 +80,8 @@
     <string name="action_resume">继续</string>
     <string name="action_open_in_browser">在浏览器中打开</string>
     <string name="action_display_mode">显示模式</string>
+    <string name="action_display_mode_unavailable">当前视图下不可用</string>
+    <string name="action_library_view">书架视图</string>
     <string name="action_display">显示</string>
     <string name="action_display_grid">紧凑网格</string>
     <string name="action_display_list">列表</string>

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
 import eu.kanade.tachiyomi.ui.library.LibrarySettingsViewModel
@@ -44,6 +45,8 @@ fun LibrarySettingsDialog(
     onDismissRequest: () -> Unit,
     viewModel: LibrarySettingsViewModel,
     category: Category?,
+    // 顶栏整理：作者网格 / 单列视图下显示模式不可用，变灰。
+    isDisplayModeEnabled: Boolean = true,
 ) {
     TabbedDialog(
         onDismissRequest = onDismissRequest,
@@ -68,6 +71,7 @@ fun LibrarySettingsDialog(
                 )
                 2 -> DisplayPage(
                     viewModel = viewModel,
+                    isDisplayModeEnabled = isDisplayModeEnabled,
                 )
             }
         }
@@ -228,7 +232,39 @@ private val displayModes = listOf(
 @Composable
 private fun ColumnScope.DisplayPage(
     viewModel: LibrarySettingsViewModel,
+    isDisplayModeEnabled: Boolean = true,
 ) {
+    // 顶栏整理：书架视图切换从顶栏搬到这里（分组列表 / 作者网格 / 单列），
+    // 与作者网格、单列开关互斥（两个开关不会同时为 true）。
+    val isAuthorGridView by viewModel.libraryPreferences.authorGridView.collectAsState()
+    val isSingleColumnView by viewModel.libraryPreferences.singleColumnListView.collectAsState()
+    SettingsChipRow(MR.strings.action_library_view) {
+        FilterChip(
+            selected = !isAuthorGridView && !isSingleColumnView,
+            onClick = {
+                viewModel.libraryPreferences.authorGridView.set(false)
+                viewModel.libraryPreferences.singleColumnListView.set(false)
+            },
+            label = { Text(stringResource(MR.strings.action_author_list_view)) },
+        )
+        FilterChip(
+            selected = isAuthorGridView,
+            onClick = {
+                viewModel.libraryPreferences.authorGridView.set(true)
+                viewModel.libraryPreferences.singleColumnListView.set(false)
+            },
+            label = { Text(stringResource(MR.strings.action_author_grid_view)) },
+        )
+        FilterChip(
+            selected = isSingleColumnView,
+            onClick = {
+                viewModel.libraryPreferences.authorGridView.set(false)
+                viewModel.libraryPreferences.singleColumnListView.set(true)
+            },
+            label = { Text(stringResource(MR.strings.action_single_column_view)) },
+        )
+    }
+
     val displayMode by viewModel.libraryPreferences.displayMode.collectAsState()
     SettingsChipRow(MR.strings.action_display_mode) {
         displayModes.map { (titleRes, mode) ->
@@ -236,8 +272,17 @@ private fun ColumnScope.DisplayPage(
                 selected = displayMode == mode,
                 onClick = { viewModel.setDisplayMode(mode) },
                 label = { Text(stringResource(titleRes)) },
+                enabled = isDisplayModeEnabled,
             )
         }
+    }
+    if (!isDisplayModeEnabled) {
+        Text(
+            text = stringResource(MR.strings.action_display_mode_unavailable),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 
     if (displayMode != LibraryDisplayMode.List) {

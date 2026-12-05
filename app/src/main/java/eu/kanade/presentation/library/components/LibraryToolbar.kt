@@ -32,7 +32,6 @@ import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
-import mihon.icons.custommaterialsymbols.CustomMaterialSymbols
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.QueryStats
 import mihon.icons.materialsymbols.rounded.Explore
@@ -43,9 +42,6 @@ import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.SelectAll
 import mihon.icons.materialsymbols.rounded.MoreVert
 import mihon.icons.materialsymbols.rounded.Search
-import mihon.icons.custommaterialsymbols.rounded.ReaderLongStrip
-import mihon.icons.materialsymbols.rounded.CollectionsBookmark
-import mihon.icons.materialsymbols.rounded.FormatListNumbered
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
@@ -72,13 +68,7 @@ fun LibraryToolbar(
     // 为 null 时 SearchToolbar 回落默认提示。
     searchHint: String? = null,
     // P1: 全局搜索入口、组内筛选（为 null 时不显示对应入口）。
-    // P1→P3: 书架视图三态循环（分组列表 → 作者网格 → 单列 → 分组列表），
-    // onCycleLibraryView 为 null 时不显示切换入口；isAuthorGridView/isSingleColumnView
-    // 表示当前视图（都为 false = 分组列表）。
     onClickGlobalSearch: (() -> Unit)? = null,
-    onCycleLibraryView: (() -> Unit)? = null,
-    isAuthorGridView: Boolean = false,
-    isSingleColumnView: Boolean = false,
     onClickGroupFilter: (() -> Unit)? = null,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) = when {
@@ -101,11 +91,8 @@ fun LibraryToolbar(
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
         onClickSettings = onClickSettings,
-        // P1: 全局搜索入口、作者网格切换、组内筛选。
+        // P1: 全局搜索入口、组内筛选。
         onClickGlobalSearch = onClickGlobalSearch,
-        onCycleLibraryView = onCycleLibraryView,
-        isAuthorGridView = isAuthorGridView,
-        isSingleColumnView = isSingleColumnView,
         onClickGroupFilter = onClickGroupFilter,
         scrollBehavior = scrollBehavior,
     )
@@ -126,11 +113,7 @@ private fun LibraryRegularToolbar(
     onClickOpenRandomManga: () -> Unit,
     onClickSettings: () -> Unit,
     // P1: 全局搜索入口、组内筛选（为 null 时不显示对应入口）。
-    // P1→P3: 书架视图三态循环（分组列表 → 作者网格 → 单列 → 分组列表）。
     onClickGlobalSearch: (() -> Unit)? = null,
-    onCycleLibraryView: (() -> Unit)? = null,
-    isAuthorGridView: Boolean = false,
-    isSingleColumnView: Boolean = false,
     onClickGroupFilter: (() -> Unit)? = null,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
@@ -181,35 +164,6 @@ private fun LibraryRegularToolbar(
                     } else {
                         null
                     },
-                    // P1: 全局搜索（命令面板式）与作者网格切换；顶栏搜索打开时不显示，
-                    // 免得两个搜索入口并排。
-                    if (searchQuery == null && onClickGlobalSearch != null) {
-                        AppBar.Action(
-                            title = stringResource(MR.strings.action_global_search),
-                            icon = MaterialSymbols.Rounded.Search,
-                            onClick = onClickGlobalSearch,
-                        )
-                    } else {
-                        null
-                    },
-                    // P1→P3: 书架视图切换：图标与标题显示「下一个」视图
-                    // （P1 的两态切换同款做法：图标即切换目标）。
-                    // 分组列表 → 作者网格（书签图标），作者网格 → 单列（长条图标），
-                    // 单列 → 分组列表（编号列表图标）。
-                    if (searchQuery == null && onCycleLibraryView != null) {
-                        val (viewIcon, viewTitleRes) = when {
-                            isSingleColumnView -> MaterialSymbols.Rounded.FormatListNumbered to MR.strings.action_author_list_view
-                            isAuthorGridView -> CustomMaterialSymbols.Rounded.ReaderLongStrip to MR.strings.action_single_column_view
-                            else -> MaterialSymbols.Rounded.CollectionsBookmark to MR.strings.action_author_grid_view
-                        }
-                        AppBar.Action(
-                            title = stringResource(viewTitleRes),
-                            icon = viewIcon,
-                            onClick = onCycleLibraryView,
-                        )
-                    } else {
-                        null
-                    },
                     AppBar.Action(
                         title = stringResource(MR.strings.action_filter),
                         icon = MaterialSymbols.Rounded.FilterList,
@@ -223,6 +177,18 @@ private fun LibraryRegularToolbar(
                         icon = MaterialSymbols.Rounded.MoreVert,
                         onClick = onClickSettings,
                     ),
+                    // 顶栏整理：全局搜索收进更多菜单（原来是顶栏图标，和书架内搜索
+                    // 共用放大镜图标，两个并排还挤掉了标题）。菜单里是带文字的
+                    // 入口，不会和搜索图标混淆，搜索打开时也不用藏。
+                    if (onClickGlobalSearch != null) {
+                        AppBar.OverflowAction(
+                            title = stringResource(MR.strings.action_global_search),
+                            icon = MaterialSymbols.Rounded.Search,
+                            onClick = onClickGlobalSearch,
+                        )
+                    } else {
+                        null
+                    },
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_update_library),
                         icon = MaterialSymbols.Rounded.Refresh,
