@@ -52,7 +52,7 @@ fun GroupHeaderRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .background(colors.surfaceContainerLow)
-            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
     ) {
         // 折叠箭头：44.dp 点击区。
         Row(
