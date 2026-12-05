@@ -461,9 +461,10 @@ class LibraryViewModel(
     /**
      * Fork V4.6.21：轮换搜索提示。书架为空 → 不显示（null，回落默认 placeholder）。
      * 提示为空（首次打开）或上次生成超过约 2 小时 → 从当前书架数据里重新随机挑一个。
-     * 在 library 流里调用（Default 线程），只做纯内存随机挑，不挂起、不碰数据库。
+     * 在 library 流的 combine 里调用（挂起上下文）；挑图源名时要查一次
+     * sourceManager.getOrStub（挂起函数），只在需要轮换时才查。
      */
-    private fun maybeRefreshSearchHint(items: List<LibraryItem>) {
+    private suspend fun maybeRefreshSearchHint(items: List<LibraryItem>) {
         val now = System.currentTimeMillis()
         if (items.isEmpty()) {
             searchHint.value = null
@@ -482,7 +483,7 @@ class LibraryViewModel(
      * 一半概率拼两个短标签。标题截断 30 字（J2K 的 chopByWords 同等长度）。
      * 返回的都是书架里的真实数据，绝不是写死的示例。
      */
-    private fun pickSearchHint(items: List<LibraryItem>): String? {
+    private suspend fun pickSearchHint(items: List<LibraryItem>): String? {
         val mangas = items.map { it.libraryManga.manga }
         val candidates = listOfNotNull(
             // 图源名
