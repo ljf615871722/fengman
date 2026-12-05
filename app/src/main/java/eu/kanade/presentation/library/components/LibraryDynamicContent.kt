@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -66,10 +67,16 @@ fun LibraryDynamicContent(
     // J2K 同款：按标签精确过滤后未见匹配时的空态与返回（带默认值兼容旧调用）。
     tagGroupNotFound: Boolean = false,
     onClearTagGroupJump: () -> Unit = {},
+    // V4.6.22: 空态返回到详情页的书（有来处漫画时）；没来处时仍只清筛选。
+    tagReturnMangaTitle: String? = null,
+    onReturnToManga: (() -> Unit)? = null,
     // V4.6.19：从详情页标签跳进来时，滚到与标签同名的分组；tagFilter 用来确认分组已是过滤后的。
     tagFilter: String? = null,
     pendingTagGroupJump: String? = null,
     onTagGroupJumpConsumed: () -> Unit = {},
+    // P2: 当前分组是不是按标题排序（LibraryTab 从 ViewModel 的 currentGroupSort 算；
+    // 字母轨只在按标题排序时显示，按最近等排序不显示）。
+    isNameSorted: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
@@ -156,6 +163,63 @@ fun LibraryDynamicContent(
         onTagGroupJumpConsumed()
     }
 
+    // P2: A–Z 字母轨——只在列表视图 + 当前分组按标题排序 + 全库本数 > 25，
+    // 且不在搜索/标签筛选/选择模式时显示（Google Play Books 的规则）。
+    // 轨按分组头的名字算首字母（分组头显示的就是原名，备注名不参与）。
+    val totalBooks = remember(groups) { groups.sumOf { it.items.size } }
+    val azEntries = remember(groups) {
+        buildAzRailEntries(groups.map { it.label to it.items.size })
+    }
+    val showAzRail = displayMode == LibraryDisplayMode.List &&
+        isNameSorted && totalBooks > AZ_RAIL_MIN_ITEMS &&
+        searchQuery.isNullOrEmpty() && tagFilter == null && selection.isEmpty()
+    // 分组头在列表里的绝对索引（当前字母高亮 + 跳转都用它）。
+    val headerIndices = remember(groups, collapsedGroups, searchQuery, displayMode, columns) {
+        groupHeaderIndices(groups, collapsedGroups, searchQuery, displayMode, columns)
+    }
+    val currentAzLetter = remember(listState.firstVisibleItemIndex, headerIndices, azEntries) {
+        val firstVisible = listState.firstVisibleItemIndex
+        val groupIndex = headerIndices.indexOfLast { it <= firstVisible }.coerceAtLeast(0)
+        groups.getOrNull(groupIndex)?.label?.azInitial()
+            ?.takeIf { letter -> azEntries.any { it.letter == letter && it.count > 0 } }
+    }
+    // 点到已折叠分组的字母时：先展开，等下一轮再滚（照 V4.6.19 标签跳转的写法）。
+    var pendingAzGroupIndex by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(pendingAzGroupIndex, collapsedGroups) {
+        if (pendingAzGroupIndex < 0) return@LaunchedEffect
+        val key = groups.getOrNull(pendingAzGroupIndex)?.key ?: run {
+            pendingAzGroupIndex = -1
+            return@LaunchedEffect
+        }
+        if (key in collapsedGroups) return@LaunchedEffect // 还在等展开，下一轮再滚
+        val headerIndex = headerIndices.getOrNull(pendingAzGroupIndex) ?: run {
+            pendingAzGroupIndex = -1
+            return@LaunchedEffect
+        }
+        if (listState.firstVisibleItemIndex != headerIndex) {
+            listState.scrollToItem(headerIndex)
+        }
+        onCurrentGroupIndexChanged(pendingAzGroupIndex)
+        pendingAzGroupIndex = -1
+    }
+    fun jumpToAzLetter(letter: Char) {
+        val groupIndex = groups.indexOfFirst { it.label.azInitial() == letter && it.items.isNotEmpty() }
+        if (groupIndex < 0) return
+        val key = groups[groupIndex].key
+        if (key in collapsedGroups) {
+            pendingAzGroupIndex = groupIndex
+            onToggleGroupCollapsed(key)
+        } else {
+            val headerIndex = headerIndices.getOrNull(groupIndex) ?: return
+            scope.launch {
+                if (listState.firstVisibleItemIndex != headerIndex) {
+                    listState.scrollToItem(headerIndex)
+                }
+            }
+            onCurrentGroupIndexChanged(groupIndex)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         PullRefresh(
             refreshing = isRefreshing,
@@ -169,9 +233,10 @@ fun LibraryDynamicContent(
                 }
             },
         ) {
+            Row(modifier = Modifier.fillMaxSize()) {
             FastScrollLazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 contentPadding = PaddingValues(
                     top = contentPadding.calculateTopPadding(),
                     bottom = contentPadding.calculateBottomPadding(),
@@ -184,6 +249,8 @@ fun LibraryDynamicContent(
                     item(key = "tag_group_not_found") {
                         TagGroupNotFoundBanner(
                             onBack = onClearTagGroupJump,
+                            returnMangaTitle = tagReturnMangaTitle,
+                            onReturnToManga = onReturnToManga,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -299,6 +366,22 @@ fun LibraryDynamicContent(
                         }
                     }
                 }
+            }
+            // P2: A–Z 字母轨（列表右侧；与列表并排，不盖住内容）。
+            if (showAzRail) {
+                AzIndexRail(
+                    entries = azEntries,
+                    currentLetter = currentAzLetter,
+                    onLetterSelected = ::jumpToAzLetter,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(
+                            top = contentPadding.calculateTopPadding(),
+                            bottom = contentPadding.calculateBottomPadding(),
+                            end = 4.dp,
+                        ),
+                )
+            }
             }
         }
     }
@@ -424,6 +507,29 @@ private fun LazyListScope.stickyHeaderGroup(
     }
 }
 
+/** 所有分组头的绝对索引（与 groupHeaderIndex 同一套算法，供字母轨高亮/跳转复用）。 */
+private fun groupHeaderIndices(
+    groups: List<LibraryGroup>,
+    collapsedGroups: Set<String>,
+    searchQuery: String?,
+    displayMode: LibraryDisplayMode,
+    columns: Int,
+): List<Int> {
+    val indices = ArrayList<Int>(groups.size)
+    var absolute = 0
+    if (!searchQuery.isNullOrEmpty()) absolute += 1 // 全局搜索项占位
+    val perRow = if (displayMode == LibraryDisplayMode.List) 1 else (if (columns == 0) 3 else columns.coerceAtLeast(1))
+    for (i in groups.indices) {
+        indices += absolute // 该组 sticky header
+        absolute += 1
+        if (groups[i].key !in collapsedGroups) {
+            val count = groups[i].items.size
+            absolute += if (perRow == 1) count else (count + perRow - 1) / perRow
+        }
+    }
+    return indices
+}
+
 /** 计算某个分组头在 LazyColumn 中的绝对索引（含全局搜索项）。 */
 private fun groupHeaderIndex(
     groups: List<LibraryGroup>,
@@ -433,15 +539,6 @@ private fun groupHeaderIndex(
     displayMode: LibraryDisplayMode,
     columns: Int,
 ): Int {
-    var absolute = 0
-    if (!searchQuery.isNullOrEmpty()) absolute += 1 // 全局搜索项占位
-    val perRow = if (displayMode == LibraryDisplayMode.List) 1 else (if (columns == 0) 3 else columns.coerceAtLeast(1))
-    for (i in 0 until index) {
-        absolute += 1 // 该组 sticky header
-        if (groups[i].key !in collapsedGroups) {
-            val count = groups[i].items.size
-            absolute += if (perRow == 1) count else (count + perRow - 1) / perRow
-        }
-    }
-    return absolute
+    return groupHeaderIndices(groups, collapsedGroups, searchQuery, displayMode, columns)
+        .getOrElse(index) { 0 }
 }

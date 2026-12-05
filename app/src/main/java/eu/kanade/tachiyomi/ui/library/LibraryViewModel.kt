@@ -19,7 +19,10 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.util.relativeTimeSpanString
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.manga.interactor.UpdateManga
+import eu.kanade.presentation.library.components.AuthorGridEntry
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
+import eu.kanade.presentation.library.components.containsKana
+import eu.kanade.presentation.library.components.toRomaji
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
@@ -31,6 +34,7 @@ import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,9 +63,13 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.common.util.lang.SubscriberGate
 import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.pausedWhileUnsubscribed
+import tachiyomi.data.authoralias.AuthorAliasLookup
+import tachiyomi.domain.authoralias.model.AliasCandidate
+import tachiyomi.domain.authoralias.model.AliasLookupResult
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.GroupLibraryByAuthor
+import tachiyomi.domain.category.interactor.SetCategoryAlias
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.GetBookmarkedChaptersByMangaId
@@ -78,6 +86,7 @@ import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.applyFilter
+import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
@@ -102,6 +111,10 @@ class LibraryViewModel(
     private val setMangaCategories: SetMangaCategories,
     private val createCategoryWithName: CreateCategoryWithName,
     private val groupLibraryByAuthor: GroupLibraryByAuthor,
+    // P0: 设置分组中文备注名。
+    private val setCategoryAlias: SetCategoryAlias,
+    // P1: 公共库查中文名（备注名编辑弹层用）。
+    private val authorAliasLookup: AuthorAliasLookup,
     private val preferences: BasePreferences,
     private val libraryPreferences: LibraryPreferences,
     private val coverCache: CoverCache,
@@ -172,9 +185,68 @@ class LibraryViewModel(
     // （放 composable 里用 remember 的话，页面离开组合后状态就丢了）。
     val libraryListState = LazyListState()
 
+    // P3: 单列视图的滚动位置（与 libraryListState 同理，进详情页再回来不丢）。
+    val singleColumnListState = LazyListState()
+
     // 新增：隐藏分类集合。低频偏好用 MutableStateFlow 缓存，setter 同步更新，
     // 不进入顶层 combine，避免触及 Kotlin 1.11.0 的 5 flow 上限。
     private val hiddenCategoryIds = MutableStateFlow(libraryPreferences.hiddenCategoryIds.get())
+
+    // P0: 置顶/最近分组 id 列表。沿用 hiddenCategoryIds 的写法：低频偏好用
+    // MutableStateFlow 缓存，setter 同步更新，不进入顶层 combine。
+    private val _pinnedCategoryIds = MutableStateFlow(libraryPreferences.pinnedCategoryIds.get())
+    val pinnedCategoryIds: StateFlow<List<Long>> = _pinnedCategoryIds
+    private val _recentCategoryIds = MutableStateFlow(libraryPreferences.recentCategoryIds.get())
+    val recentCategoryIds: StateFlow<List<Long>> = _recentCategoryIds
+
+    // P1: 组内筛选（只对当前分组生效；null 表示未筛选）。
+    private val _groupFilter = MutableStateFlow<GroupFilter?>(null)
+    val groupFilter: StateFlow<GroupFilter?> = _groupFilter
+
+    fun setGroupFilter(filter: GroupFilter?) {
+        // 查询关键词先 trim：尾空格会让“标题含关键词”搜不到。
+        _groupFilter.value = filter?.copy(query = filter.query.trim())?.takeIf { it.isActive }
+    }
+
+    // P1: 书架全量漫画（不过顶栏搜索/标签/全局筛选），相册式作者网格用。
+    val allLibraryManga: StateFlow<List<LibraryManga>> = getLibraryManga.subscribe()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // P1: 公共库查中文名的状态（备注名编辑弹层用）。
+    private val _aliasLookupState = MutableStateFlow<AliasLookupState>(AliasLookupState.Idle)
+    val aliasLookupState: StateFlow<AliasLookupState> = _aliasLookupState
+
+    // P1: 查中文名只留最新一次。换作者重查时先取消旧任务，并记下这次查的作者，
+    // 免得退避重试中的旧结果（最长 7 秒）覆写新作者的候选。
+    private var lookupAliasJob: Job? = null
+    private var lookupAliasAuthor: String? = null
+
+    fun lookupAlias(authorName: String) {
+        lookupAliasJob?.cancel()
+        lookupAliasAuthor = authorName
+        lookupAliasJob = viewModelScope.launch {
+            _aliasLookupState.value = AliasLookupState.Loading
+            val romaji = authorName.toRomaji().takeIf { authorName.containsKana() }
+            val result = authorAliasLookup.lookup(authorName, romaji)
+            // 旧任务被取消后不一定立刻停（网络请求是阻塞调用）；返回时再校验
+            // 还是不是当前这次查询的作者，不是就丢弃。
+            if (lookupAliasAuthor != authorName) return@launch
+            _aliasLookupState.value = when (result) {
+                is AliasLookupResult.Success -> AliasLookupState.Success(result.candidates, result.fromCache)
+                AliasLookupResult.Empty -> AliasLookupState.Empty
+                AliasLookupResult.Offline -> AliasLookupState.Offline
+                is AliasLookupResult.Error -> AliasLookupState.Error
+            }
+        }
+    }
+
+    fun resetAliasLookup() {
+        // 换作者时连同取消进行中的查询，否则旧任务完成后会把旧作者的候选
+        // 写进新作者的弹层（lookupAliasAuthor 置空是第二道防线）。
+        lookupAliasJob?.cancel()
+        lookupAliasAuthor = null
+        _aliasLookupState.value = AliasLookupState.Idle
+    }
 
     // 书架固定按用户自建分类（CATEGORY）分组；折叠集合保留。
     private val collapsedGroupKeys = MutableStateFlow(libraryPreferences.collapsedGroupKeys.get())
@@ -630,6 +702,8 @@ class LibraryViewModel(
         if (ids.isEmpty()) return emptyList()
         val sortedIds = sortedIdsForCategory(category, ids, state.libraryData)
         return sortedIds.mapNotNull { state.libraryData.favoritesById[it] }
+            // P1: 组内筛选只对当前分组生效。
+            .applyGroupFilterFor(category.id)
     }
 
     /**
@@ -642,7 +716,10 @@ class LibraryViewModel(
         if (ids.isEmpty()) return emptyList()
         val sort = currentGroupSort(group.key)
         val sortedIds = sortedIdsForGroup(group, ids, sort, state.libraryData)
+        // P1: 组内筛选只对当前分组生效；key 是 "category:<id>" 才有对应分组。
+        val categoryId = group.key.removePrefix("category:").toLongOrNull()
         return sortedIds.mapNotNull { state.libraryData.favoritesById[it] }
+            .applyGroupFilterFor(categoryId)
     }
 
     fun getItemsForCategoryId(categoryId: Long?): List<LibraryItem> {
@@ -650,6 +727,57 @@ class LibraryViewModel(
         val category = state.value.displayedCategories.find { it.id == categoryId }
             ?: return emptyList()
         return getItemsForCategory(category)
+    }
+
+    // P1: 组内筛选只对当前分组生效（其他分组原样返回）。
+    private fun List<LibraryItem>.applyGroupFilterFor(categoryId: Long?): List<LibraryItem> {
+        val filter = _groupFilter.value ?: return this
+        if (categoryId == null || categoryId != state.value.activeCategory?.id) return this
+        return fastFilter { it.matchesGroupFilter(filter) }
+    }
+
+    private fun LibraryItem.matchesGroupFilter(filter: GroupFilter): Boolean {
+        if (filter.query.isNotBlank() &&
+            !libraryManga.manga.title.contains(filter.query, ignoreCase = true)
+        ) {
+            return false
+        }
+        if (filter.unreadOnly && unreadCount <= 0) return false
+        // 已下载沿用全局筛选语义：本地书或有下载章节都算。
+        if (filter.downloadedOnly && !(isLocal || downloadCount > 0)) return false
+        return true
+    }
+
+    /**
+     * P1: 相册式作者网格的行数据。按 Manga.author 归组（多作者合写逐段归组，
+     * 沿用 P0 逻辑）；显示名取分组备注名（有则用），封面取该作者第一本书；
+     * categoryIds 供点格跳转（1 个直达分组，多个/0 个进作者页）。
+     * 按罗马音（假名作者）或显示名排序。
+     */
+    fun getAuthorGridEntries(libraryManga: List<LibraryManga>): List<AuthorGridEntry> {
+        val categories = state.value.libraryData.categories
+        val byAuthor = linkedMapOf<String, MutableList<LibraryManga>>()
+        libraryManga.forEach { item ->
+            splitAuthorNames(item.manga.author.orEmpty()).forEach { name ->
+                byAuthor.getOrPut(name) { mutableListOf() } += item
+            }
+        }
+        return byAuthor.entries.map { (name, items) ->
+            val matchedCategories = categories.filter { category ->
+                splitAuthorNames(category.name).any { it == name }
+            }
+            val alias = matchedCategories.firstNotNullOfOrNull { category ->
+                category.alias?.takeIf { it.isNotBlank() }
+            }
+            AuthorGridEntry(
+                name = name,
+                displayName = alias ?: name,
+                romaji = name.toRomaji().takeIf { name.containsKana() },
+                count = items.size,
+                cover = items.firstOrNull()?.manga?.asMangaCover(),
+                categoryIds = matchedCategories.map { it.id },
+            )
+        }.sortedBy { (it.romaji ?: it.displayName).lowercase() }
     }
 
     private fun sortedIdsForCategory(
@@ -1062,6 +1190,33 @@ class LibraryViewModel(
 
     fun getHiddenCategoryIds(): Set<Long> = libraryPreferences.hiddenCategoryIds.get()
 
+    // P0: 置顶分组切换（置顶时追加到列表尾部，取消置顶时移除）；不改原有分组顺序和数据。
+    fun toggleCategoryPinned(id: Long) {
+        val current = _pinnedCategoryIds.value
+        val updated = if (id in current) current - id else current + id
+        libraryPreferences.pinnedCategoryIds.set(updated)
+        _pinnedCategoryIds.value = updated
+    }
+
+    fun isCategoryPinned(id: Long): Boolean = id in _pinnedCategoryIds.value
+
+    // P0: 记录最近打开的分组：去重、最新在前、最多保留 MAX_RECENT_CATEGORIES 个；
+    // 已是第一位时不重复写偏好。
+    private fun recordRecentCategory(id: Long) {
+        val current = _recentCategoryIds.value
+        if (current.firstOrNull() == id) return
+        val updated = (listOf(id) + current.filterNot { it == id }).take(MAX_RECENT_CATEGORIES)
+        libraryPreferences.recentCategoryIds.set(updated)
+        _recentCategoryIds.value = updated
+    }
+
+    // P0: 设置/清除分组的中文备注名（alias 为 null 或空字符串表示清除）。
+    fun setCategoryAlias(categoryId: Long, alias: String?) {
+        viewModelScope.launch {
+            setCategoryAlias.await(categoryId, alias)
+        }
+    }
+
     // 书架漫画手动排序顺序的读写。顺序变化后必须让 libraryDataVersion 递增并清空缓存。
     fun setManualSortOrder(order: List<Long>) {
         libraryPreferences.libraryManualSortOrder.set(order)
@@ -1211,10 +1366,23 @@ class LibraryViewModel(
         val lastIndex = state.value.displayedCategories.lastIndex.coerceAtLeast(0)
         libraryPreferences.lastUsedCategory.set(index.coerceIn(0, lastIndex))
         libraryPreferences.lastUsedGroupIndex.set(index.coerceIn(0, lastIndex))
+        // P0: 记录最近打开的分组（切页、点 tab、从详情跳分组都经过这里；
+        // 滑动中途经过的分组也会记一次，属正常）。
+        state.value.displayedCategories
+            .getOrNull(index.coerceIn(0, lastIndex))
+            ?.id
+            ?.let { recordRecentCategory(it) }
+        // P1: 切分组后清掉组内筛选——筛选只对原分组生效，留着会挂在新分组上。
+        _groupFilter.value = null
     }
 
     // V4.3: 从漫画详情跳到指定分类（找不到时回退到第 0 页）
     fun openCategory(categoryId: Long) {
+        // P1: 跳分组时关掉作者网格视图，否则网格还盖着，看不到目标分组。
+        // P3: 单列视图同样关掉（单列是全部分组总览，跳分组要回到分组视图）。
+        // 四条跳分组的路（网格点格、选择器、全局搜索、跨屏事件）都经过这里。
+        libraryPreferences.authorGridView.set(false)
+        libraryPreferences.singleColumnListView.set(false)
         val index = state.value.displayedCategories.indexOfFirst { it.id == categoryId }
         updateActiveCategoryIndex(if (index >= 0) index else 0)
     }
@@ -1450,6 +1618,36 @@ class LibraryViewModel(
     private companion object {
         // Fork V4.6.21：搜索提示轮换间隔，约 2 小时（J2K 同款间隔）。
         const val SEARCH_HINT_ROTATE_INTERVAL_MS = 2 * 60 * 60 * 1000L
+
+        // P0: 最近打开分组最多保留的个数。
+        const val MAX_RECENT_CATEGORIES = 5
     }
 }
 
+/** P1: 组内筛选（只对当前分组生效）。 */
+data class GroupFilter(
+    val query: String = "",
+    val unreadOnly: Boolean = false,
+    val downloadedOnly: Boolean = false,
+) {
+    val isActive: Boolean
+        get() = query.isNotBlank() || unreadOnly || downloadedOnly
+
+    fun describe(): String {
+        return buildList {
+            if (query.isNotBlank()) add("标题含“$query”")
+            if (unreadOnly) add("仅未读")
+            if (downloadedOnly) add("仅已下载")
+        }.joinToString("、")
+    }
+}
+
+/** P1: 公共库查中文名的 UI 状态（备注名编辑弹层用）。 */
+sealed interface AliasLookupState {
+    data object Idle : AliasLookupState
+    data object Loading : AliasLookupState
+    data class Success(val candidates: List<AliasCandidate>, val fromCache: Boolean) : AliasLookupState
+    data object Empty : AliasLookupState
+    data object Offline : AliasLookupState
+    data object Error : AliasLookupState
+}

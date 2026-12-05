@@ -74,6 +74,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.presentation.theme.colorscheme.CoverColorExtractor
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.ui.manga.ChapterList
+import eu.kanade.tachiyomi.ui.manga.MangaTranslationViewModel
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
@@ -117,6 +118,8 @@ fun MangaScreen(
     onRefresh: () -> Unit,
     onContinueReading: () -> Unit,
     onSearch: (query: String, global: Boolean) -> Unit,
+    // P1: 点作者行进作者页（为 null 时作者行保持全局搜索）。
+    onAuthorClick: ((String) -> Unit)? = null,
 
     // For cover dialog
     onCoverClicked: () -> Unit,
@@ -146,6 +149,8 @@ fun MangaScreen(
     // V4.3: 标签在书架搜索 / 长按添加书架跳分类
     onLibraryTagSearch: (String) -> Unit = {},
     onJumpToCategory: (() -> Unit)? = null,
+    // P0: 看这个作者的全部书（按作者名找所属分组）
+    onViewAuthorBooks: (() -> Unit)? = null,
     // V4.4 补丁: 长按标签走全局搜索，透传给 ExpandableMangaDescription
     onGlobalTagSearch: (String) -> Unit = {},
     // V4.4: 封面自动主题色开关，默认关闭不影响现有行为
@@ -153,6 +158,10 @@ fun MangaScreen(
     // V4.4 源站推荐：默认关闭，开启后在章节列表上方显示相关推荐卡片行
     showRelated: Boolean = false,
     onRelatedClick: (RelatedManga) -> Unit = {},
+    // P2: 本地翻译（ML Kit 离线）——标题/简介/标签的译文与切换；为 null 时不显示翻译入口。
+    translationState: MangaTranslationViewModel.UiState? = null,
+    onTranslateClick: (() -> Unit)? = null,
+    onToggleTranslated: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val onCopyTagToClipboard: (tag: String) -> Unit = {
@@ -197,11 +206,13 @@ fun MangaScreen(
             onCopyTagToClipboard = onCopyTagToClipboard,
             onLibraryTagSearch = onLibraryTagSearch,
             onJumpToCategory = onJumpToCategory,
+            onViewAuthorBooks = onViewAuthorBooks,
             onGlobalTagSearch = onGlobalTagSearch,
             onFilterClicked = onFilterButtonClicked,
             onRefresh = onRefresh,
             onContinueReading = onContinueReading,
             onSearch = onSearch,
+            onAuthorClick = onAuthorClick,
             onCoverClicked = onCoverClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
@@ -219,6 +230,9 @@ fun MangaScreen(
             onInvertSelection = onInvertSelection,
             showRelated = showRelated,
             onRelatedClick = onRelatedClick,
+            translationState = translationState,
+            onTranslateClick = onTranslateClick,
+            onToggleTranslated = onToggleTranslated,
         )
     } else {
         MangaScreenLargeImpl(
@@ -239,11 +253,13 @@ fun MangaScreen(
             onCopyTagToClipboard = onCopyTagToClipboard,
             onLibraryTagSearch = onLibraryTagSearch,
             onJumpToCategory = onJumpToCategory,
+            onViewAuthorBooks = onViewAuthorBooks,
             onGlobalTagSearch = onGlobalTagSearch,
             onFilterButtonClicked = onFilterButtonClicked,
             onRefresh = onRefresh,
             onContinueReading = onContinueReading,
             onSearch = onSearch,
+            onAuthorClick = onAuthorClick,
             onCoverClicked = onCoverClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
@@ -261,6 +277,9 @@ fun MangaScreen(
             onInvertSelection = onInvertSelection,
             showRelated = showRelated,
             onRelatedClick = onRelatedClick,
+            translationState = translationState,
+            onTranslateClick = onTranslateClick,
+            onToggleTranslated = onToggleTranslated,
         )
         }
     }
@@ -313,6 +332,8 @@ private fun MangaScreenSmallImpl(
     // V4.3: 标签在书架搜索 / 长按添加书架跳分类
     onLibraryTagSearch: (String) -> Unit = {},
     onJumpToCategory: (() -> Unit)? = null,
+    // P0: 看这个作者的全部书（按作者名找所属分组）
+    onViewAuthorBooks: (() -> Unit)? = null,
     // V4.4 补丁: 长按标签走全局搜索
     onGlobalTagSearch: (String) -> Unit = {},
 
@@ -320,6 +341,8 @@ private fun MangaScreenSmallImpl(
     onRefresh: () -> Unit,
     onContinueReading: () -> Unit,
     onSearch: (query: String, global: Boolean) -> Unit,
+    // P1: 点作者行进作者页（为 null 时作者行保持全局搜索）。
+    onAuthorClick: ((String) -> Unit)? = null,
 
     // For cover dialog
     onCoverClicked: () -> Unit,
@@ -348,6 +371,10 @@ private fun MangaScreenSmallImpl(
     // V4.4 源站推荐
     showRelated: Boolean = false,
     onRelatedClick: (RelatedManga) -> Unit = {},
+    // P2: 本地翻译（ML Kit 离线）。
+    translationState: MangaTranslationViewModel.UiState? = null,
+    onTranslateClick: (() -> Unit)? = null,
+    onToggleTranslated: (() -> Unit)? = null,
 ) {
     val chapterListState = rememberLazyListState()
 
@@ -366,6 +393,12 @@ private fun MangaScreenSmallImpl(
             third = state.isAnySelected,
         )
     }
+
+    // P2: 翻完且用户没切回原文时，标题/简介/标签显示译文。
+    val showTranslated = translationState?.let {
+        // 总开关关了也算“不显示译文”：界面恢复原文；开关再打开，译文自动回来。
+        it.available && it.status == MangaTranslationViewModel.UiState.Status.Translated && it.showTranslated
+    } ?: false
 
     BackHandler(enabled = isAnySelected) {
         onAllChapterSelected(false)
@@ -484,6 +517,9 @@ private fun MangaScreenSmallImpl(
                                 isStubSource = remember { state.source is StubSource },
                                 onCoverClick = onCoverClicked,
                                 doSearch = onSearch,
+                                onAuthorClick = onAuthorClick,
+                                // P2: 本地翻译的标题译文。
+                                translatedTitle = translationState?.translatedTitle?.takeIf { showTranslated },
                             )
                         }
                     }
@@ -504,6 +540,7 @@ private fun MangaScreenSmallImpl(
                             onEditIntervalClicked = onEditIntervalClicked,
                             onEditCategory = onEditCategoryClicked,
                             onJumpToCategory = onJumpToCategory,
+                            onViewAuthorBooks = onViewAuthorBooks,
                         )
                     }
 
@@ -521,6 +558,12 @@ private fun MangaScreenSmallImpl(
                             onLibraryTagSearch = onLibraryTagSearch,
                             onGlobalTagSearch = onGlobalTagSearch,
                             onEditNotes = onEditNotesClicked,
+                            // P2: 本地翻译（ML Kit 离线）。
+                            translationState = translationState,
+                            translatedDescription = translationState?.translatedDescription?.takeIf { showTranslated },
+                            translatedTags = translationState?.translatedTags?.takeIf { showTranslated },
+                            onTranslateClick = onTranslateClick,
+                            onToggleTranslated = onToggleTranslated,
                         )
                     }
 
@@ -586,6 +629,8 @@ fun MangaScreenLargeImpl(
     // V4.3: 标签在书架搜索 / 长按添加书架跳分类
     onLibraryTagSearch: (String) -> Unit = {},
     onJumpToCategory: (() -> Unit)? = null,
+    // P0: 看这个作者的全部书（按作者名找所属分组）
+    onViewAuthorBooks: (() -> Unit)? = null,
     // V4.4 补丁: 长按标签走全局搜索
     onGlobalTagSearch: (String) -> Unit = {},
 
@@ -593,6 +638,8 @@ fun MangaScreenLargeImpl(
     onRefresh: () -> Unit,
     onContinueReading: () -> Unit,
     onSearch: (query: String, global: Boolean) -> Unit,
+    // P1: 点作者行进作者页（为 null 时作者行保持全局搜索）。
+    onAuthorClick: ((String) -> Unit)? = null,
 
     // For cover dialog
     onCoverClicked: () -> Unit,
@@ -621,6 +668,10 @@ fun MangaScreenLargeImpl(
     // V4.4 源站推荐
     showRelated: Boolean = false,
     onRelatedClick: (RelatedManga) -> Unit = {},
+    // P2: 本地翻译（ML Kit 离线）。
+    translationState: MangaTranslationViewModel.UiState? = null,
+    onTranslateClick: (() -> Unit)? = null,
+    onToggleTranslated: (() -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -632,6 +683,12 @@ fun MangaScreenLargeImpl(
             third = state.isAnySelected,
         )
     }
+
+    // P2: 翻完且用户没切回原文时，标题/简介/标签显示译文。
+    val showTranslated = translationState?.let {
+        // 总开关关了也算“不显示译文”：界面恢复原文；开关再打开，译文自动回来。
+        it.available && it.status == MangaTranslationViewModel.UiState.Status.Translated && it.showTranslated
+    } ?: false
 
     val insetPadding = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues()
     var topBarHeight by remember { mutableIntStateOf(0) }
@@ -730,6 +787,9 @@ fun MangaScreenLargeImpl(
                             isStubSource = remember { state.source is StubSource },
                             onCoverClick = onCoverClicked,
                             doSearch = onSearch,
+                            onAuthorClick = onAuthorClick,
+                            // P2: 本地翻译的标题译文。
+                            translatedTitle = translationState?.translatedTitle?.takeIf { showTranslated },
                         )
                         MangaActionRow(
                             favorite = state.manga.favorite,
@@ -743,6 +803,7 @@ fun MangaScreenLargeImpl(
                             onEditIntervalClicked = onEditIntervalClicked,
                             onEditCategory = onEditCategoryClicked,
                             onJumpToCategory = onJumpToCategory,
+                            onViewAuthorBooks = onViewAuthorBooks,
                         )
                         ExpandableMangaDescription(
                             defaultExpandState = true,
@@ -754,6 +815,12 @@ fun MangaScreenLargeImpl(
                             onLibraryTagSearch = onLibraryTagSearch,
                             onGlobalTagSearch = onGlobalTagSearch,
                             onEditNotes = onEditNotesClicked,
+                            // P2: 本地翻译（ML Kit 离线）。
+                            translationState = translationState,
+                            translatedDescription = translationState?.translatedDescription?.takeIf { showTranslated },
+                            translatedTags = translationState?.translatedTags?.takeIf { showTranslated },
+                            onTranslateClick = onTranslateClick,
+                            onToggleTranslated = onToggleTranslated,
                         )
                     }
                 },

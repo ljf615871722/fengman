@@ -52,15 +52,15 @@ class CategoryRepositoryImpl(
 
     override suspend fun getCategoriesByMangaIds(mangaIds: List<Long>): Map<Long, List<Category>> {
         return database.categoryQueries
-            .getCategoriesByMangaIds(mangaIds) { mangaId, id, name, order, flags ->
-                mangaId to mapCategory(id, name, order, flags)
+            .getCategoriesByMangaIds(mangaIds) { mangaId, id, name, order, flags, alias ->
+                mangaId to mapCategory(id, name, order, flags, alias)
             }
             .awaitAsList()
             .groupBy({ it.first }, { it.second })
     }
 
     override suspend fun insert(category: NewCategory) {
-        database.categoryQueries.insert(name = category.name, flags = category.flags)
+        database.categoryQueries.insert(name = category.name, flags = category.flags, alias = category.alias)
     }
 
     override suspend fun insertAll(categories: List<NewCategory>) {
@@ -71,6 +71,10 @@ class CategoryRepositoryImpl(
 
     override suspend fun updateName(categoryId: Long, name: String) {
         database.categoryQueries.updateName(name = name, id = categoryId)
+    }
+
+    override suspend fun updateAlias(categoryId: Long, alias: String?) {
+        database.categoryQueries.updateAlias(alias = alias, id = categoryId)
     }
 
     override suspend fun updateFlags(categoryId: Long, flags: Long) {
@@ -103,12 +107,14 @@ class CategoryRepositoryImpl(
         name: String,
         order: Long,
         flags: Long,
+        alias: String?,
     ): Category {
         return Category(
             id = id,
             name = name,
             order = order,
             flags = flags,
+            alias = alias,
         )
     }
 }

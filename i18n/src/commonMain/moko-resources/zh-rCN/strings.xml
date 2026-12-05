@@ -36,6 +36,16 @@
     <string name="action_add_category">添加分类</string>
     <string name="action_edit_categories">编辑分类</string>
     <string name="action_jump_to_category">跳到分类</string>
+    <string name="action_view_author_books">看这个作者的全部书</string>
+    <string name="author_category_not_found">没有找到作者为“%s”的分组</string>
+    <!-- P2: A–Z 索引 + ML Kit 本地翻译 -->
+    <string name="action_translate">翻译</string>
+    <string name="action_show_original">显示原文</string>
+    <string name="action_show_translation">显示译文</string>
+    <string name="translation_downloading_model">正在下载翻译模型…</string>
+    <string name="translation_translating">正在翻译…</string>
+    <string name="translation_need_wifi">下载翻译模型需要 Wi-Fi</string>
+    <string name="translation_failed">翻译失败，点一下重试</string>
     <string name="action_library_search_builder">高级搜索</string>
     <string name="library_search_builder_title">组合搜索</string>
     <string name="library_search_builder_hint">点一下字段，把它加到搜索框里</string>
@@ -303,6 +313,9 @@
     <string name="action_webview_forward">前进</string>
     <string name="action_webview_refresh">刷新</string>
     <string name="pref_category_library">书架</string>
+    <!-- P2: 本地翻译总开关 -->
+    <string name="pref_local_translation">本地翻译</string>
+    <string name="pref_local_translation_summary">用设备上的离线模型翻译标题、简介和标签（日文/英文→中文），模型仅在 Wi-Fi 下按需下载，不联网、不打包进安装包。</string>
     <string name="ext_obsolete">无归属</string>
     <string name="obsolete_extension_message">此插件不属于任何商店，将不会收到更新，可能无法正常运行或导致应用发生故障，建议卸载。</string>
     <string name="pref_date_format">日期格式</string>
@@ -1003,4 +1016,8 @@
     <string name="action_display_last_updated_badge">显示更新时间角标</string>
     <string name="jump_to_category_index">分组字母索引，用于快速滚动定位</string>
     <string name="action_restart_reading">重新阅读</string>
+    <string name="action_author_grid_view">作者网格</string>
+    <string name="action_author_list_view">分组列表</string>
+    <string name="action_single_column_view">单列视图</string>
+    <string name="action_group_filter">组内筛选</string>
 </resources>

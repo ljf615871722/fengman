@@ -55,6 +55,8 @@ object SettingsLibraryScreen : SearchableSettings {
             getCategoriesGroup(LocalNavigator.currentOrThrow, allCategories, libraryPreferences),
             getGlobalUpdateGroup(allCategories, libraryPreferences),
             getBehaviorGroup(libraryPreferences),
+            // P2: 本地翻译总开关（ML Kit 离线翻译）。
+            getLocalTranslationGroup(libraryPreferences),
         )
     }
 
@@ -257,6 +259,24 @@ object SettingsLibraryScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = libraryPreferences.hideMissingChapters,
                     title = stringResource(MR.strings.pref_hide_missing_chapter_indicators),
+                ),
+            ),
+        )
+    }
+
+    // P2: 本地翻译总开关——现有 SwitchPreference 样式，不新设计。
+    // 关了详情页就不显示翻译入口、恢复原文；开着也只在用户点了“翻译”才翻。
+    @Composable
+    private fun getLocalTranslationGroup(
+        libraryPreferences: LibraryPreferences,
+    ): Preference.PreferenceGroup {
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.pref_local_translation),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.localTranslationEnabled,
+                    title = stringResource(MR.strings.pref_local_translation),
+                    subtitle = stringResource(MR.strings.pref_local_translation_summary),
                 ),
             ),
         )

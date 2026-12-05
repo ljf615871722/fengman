@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
@@ -60,6 +61,9 @@ fun LibraryContent(
     // J2K 同款：跳标签分组未找到时的空态与返回（带默认值兼容旧调用）。
     tagGroupNotFound: Boolean = false,
     onClearTagGroupJump: () -> Unit = {},
+    // V4.6.22: 空态返回到详情页的书（有来处漫画时）；没来处时仍只清筛选。
+    tagReturnMangaTitle: String? = null,
+    onReturnToManga: (() -> Unit)? = null,
     // V4.6.19：从详情页标签跳进来时，切到与标签同名的分类页。
     pendingTagGroupJump: String? = null,
     onTagGroupJumpConsumed: () -> Unit = {},
@@ -163,6 +167,8 @@ fun LibraryContent(
         if (tagGroupNotFound) {
             TagGroupNotFoundBanner(
                 onBack = onClearTagGroupJump,
+                returnMangaTitle = tagReturnMangaTitle,
+                onReturnToManga = onReturnToManga,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -249,11 +255,14 @@ fun LibraryContent(
 /**
  * J2K 同款：按标签精确过滤但未找到匹配漫画时的空态提示与一键返回。
  * 与 [LibraryDynamicContent] 共用语义，颜色全部走 colorScheme。
+ * V4.6.22: 有来处漫画时按钮回那本书（与顶部置顶条 / 系统返回一致），没来处时才回书架。
  */
 @Composable
 internal fun TagGroupNotFoundBanner(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    returnMangaTitle: String? = null,
+    onReturnToManga: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.padding(16.dp),
@@ -271,8 +280,23 @@ internal fun TagGroupNotFoundBanner(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
-        TextButton(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) {
-            Text(text = "返回书架")
+        // V4.6.22: 有来处漫画时回那本书（与顶部置顶条 / 系统返回一致），没来处时才回书架。
+        val hasReturnManga = returnMangaTitle != null && onReturnToManga != null
+        TextButton(
+            onClick = {
+                if (hasReturnManga) {
+                    onReturnToManga?.invoke()
+                } else {
+                    onBack()
+                }
+            },
+            modifier = Modifier.padding(top = 12.dp),
+        ) {
+            Text(
+                text = if (hasReturnManga) "返回《$returnMangaTitle》" else "返回书架",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

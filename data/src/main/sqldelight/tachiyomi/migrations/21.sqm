@@ -1,0 +1,8 @@
+CREATE TABLE author_alias_cache(
+    author_name TEXT NOT NULL,
+    chinese_name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    note TEXT,
+    cached_at INTEGER NOT NULL,
+    PRIMARY KEY(author_name, chinese_name)
+);

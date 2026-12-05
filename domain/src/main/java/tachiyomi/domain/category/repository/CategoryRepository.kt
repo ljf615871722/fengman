@@ -24,6 +24,9 @@ interface CategoryRepository {
 
     suspend fun updateName(categoryId: Long, name: String)
 
+    // P0: 设置/清除分组的中文备注名（alias 为 null 表示清除）。
+    suspend fun updateAlias(categoryId: Long, alias: String?)
+
     suspend fun updateFlags(categoryId: Long, flags: Long)
 
     suspend fun updateAllFlags(flags: Long)

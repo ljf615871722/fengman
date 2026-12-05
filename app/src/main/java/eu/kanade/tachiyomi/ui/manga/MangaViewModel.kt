@@ -518,23 +518,24 @@ class MangaViewModel(
     }
 
     // V4.3: 长按"在书架"按钮时跳到该书所在分类；多分类时先弹出勾选框让用户选
-    fun jumpToMangaCategory() {
-        val manga = successState?.manga ?: return
-        if (!manga.favorite) return
-        viewModelScope.launch {
-            val selection = getMangaCategoryIds(manga)
-            when (selection.size) {
-                0 -> HomeScreen.openCategory(0)
-                1 -> HomeScreen.openCategory(selection.first())
-                else -> {
-                    val categories = getCategories()
-                    dialog.value = Dialog.ChangeCategory(
-                        manga = manga,
-                        initialSelection = categories.mapAsCheckboxState { it.id in selection },
-                        jumpOnly = true,
-                    )
-                    Unit
-                }
+    // V4.6.22: 改 suspend 并返回目标分类 id（无分类 0、单分类该 id、多分类弹框时 null），
+    // 调用方先 pop 详情页再发事件——HomeScreen 的收集器只在书架在栈顶时运行，
+    // 不 pop 的话事件卡在 channel 里，点跳到分类毫无反应。
+    suspend fun jumpToMangaCategory(): Long? {
+        val manga = successState?.manga ?: return null
+        if (!manga.favorite) return null
+        val selection = getMangaCategoryIds(manga)
+        return when (selection.size) {
+            0 -> 0L
+            1 -> selection.first()
+            else -> {
+                val categories = getCategories()
+                dialog.value = Dialog.ChangeCategory(
+                    manga = manga,
+                    initialSelection = categories.mapAsCheckboxState { it.id in selection },
+                    jumpOnly = true,
+                )
+                null
             }
         }
     }
@@ -594,6 +595,34 @@ class MangaViewModel(
     private suspend fun getMangaCategoryIds(manga: Manga): List<Long> {
         return getCategories.await(manga.id)
             .map { it.id }
+    }
+
+    /**
+     * P0: 按作者名找所属分组（内存匹配，与 GroupLibraryByAuthor 同款写法）。
+     * 只比对 Manga.author，不含 artist；名字两侧空白与内部连续空白先归一化；
+     * 多作者合写（"作者A, 作者B"）时按分隔符切分后逐段比对。
+     */
+    suspend fun getAuthorCategories(author: String): List<Category> {
+        val authorNames = splitAuthorNames(author)
+        if (authorNames.isEmpty()) return emptyList()
+        return getCategories.await().filter { category ->
+            splitAuthorNames(category.name).any { it in authorNames }
+        }
+    }
+
+    private fun normalizeAuthorName(name: String): String? {
+        return name.trim().replace(Regex("\\s+"), " ").takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * P0: splits a possibly multi-author name into individual normalized names.
+     * Sources often join several authors in one field, e.g. "作者A, 作者B" or
+     * "作者A、作者B", while categories hold a single author each. Splitting both
+     * sides and matching any segment keeps "看这个作者的全部书" working on
+     * multi-author manga. Separators: , ， 、 & / ・ ; ；. Empty segments are dropped.
+     */
+    private fun splitAuthorNames(name: String): Set<String> {
+        return name.split(Regex("[,，、&/・;；]")).mapNotNull { normalizeAuthorName(it) }.toSet()
     }
 
     fun moveMangaToCategoriesAndAddToLibrary(manga: Manga, categories: List<Long>) {

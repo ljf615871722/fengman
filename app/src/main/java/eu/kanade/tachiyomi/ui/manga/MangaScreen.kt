@@ -3,7 +3,15 @@ package eu.kanade.tachiyomi.ui.manga
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,12 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.presentation.browse.components.RemoveMangaDialog
@@ -44,6 +54,8 @@ import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
+import eu.kanade.tachiyomi.ui.library.AuthorScreen
+import eu.kanade.tachiyomi.ui.library.splitAuthorNames
 import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialogHomeScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
@@ -58,7 +70,9 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.dialog.MigrateMangaDialog
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
@@ -94,6 +108,10 @@ class MangaScreen(
         val successState = state as MangaViewModel.State.Success
         val isHttpSource = remember { successState.source is HttpSource }
 
+        // P2: 本地翻译（ML Kit 离线模型）——详情页的翻译状态机；只在用户点了“翻译”才翻。
+        val translationViewModel = metroViewModel<MangaTranslationViewModel>()
+        val translationState by translationViewModel.state.collectAsStateWithLifecycle()
+
         LaunchedEffect(successState.manga, viewModel.source) {
             if (isHttpSource) {
                 try {
@@ -105,6 +123,15 @@ class MangaScreen(
                 }
             }
         }
+
+        // P0: 从书跳作者分组——按作者名找到多个分组时，弹出候选让用户选。
+        // 注意：这两个 state 必须声明在下面的 MangaScreen(...) 调用之前，
+        // 它的 onViewAuthorBooks / onAuthorClick 回调里会给它们赋值；
+        // Kotlin 的 lambda 在定义处解析变量，声明在后会编不过（Unresolved reference）。
+        var authorCategoryCandidates by remember { mutableStateOf<List<Category>?>(null) }
+
+        // P1: 详情页作者行合写多个人时，弹出候选让用户选一个作者再进作者页。
+        var authorNameCandidates by remember { mutableStateOf<List<String>?>(null) }
 
         MangaScreen(
             state = successState,
@@ -170,17 +197,60 @@ class MangaScreen(
                 }
             },
             // V4.3: 长按"在书架"按钮——已在书架时跳到所在分类
+            // V4.6.22: 先拿目标分类再 pop 详情页、再发事件——HomeScreen 的收集器只在
+            // 书架在栈顶时运行；多分类时弹框已出，不 pop，等用户在框里选完再 pop + 跳。
             onJumpToCategory = {
                 if (!successState.manga.favorite) {
                     context.toast(MR.strings.action_add_to_library_first)
                 } else {
-                    scope.launch { viewModel.jumpToMangaCategory() }
+                    scope.launch {
+                        val target = viewModel.jumpToMangaCategory()
+                        if (target != null) {
+                            navigator.pop()
+                            HomeScreen.openCategory(target)
+                        }
+                    }
+                }
+            },
+            // P0: 看这个作者的全部书——按作者名找所属分组；0 个 toast，1 个直接跳，
+            // 多个弹候选；跨屏跳转先 pop 再发事件（4.6.22 的教训）。作者为空时不显示入口。
+            onViewAuthorBooks = if (successState.manga.author.isNullOrBlank()) {
+                null
+            } else {
+                {
+                    scope.launch {
+                        val author = viewModel.manga?.author?.trim().orEmpty()
+                        if (author.isBlank()) return@launch
+                        val matches = viewModel.getAuthorCategories(author)
+                        when {
+                            matches.isEmpty() -> {
+                                context.toast(
+                                    context.stringResource(MR.strings.author_category_not_found, author),
+                                )
+                            }
+                            matches.size == 1 -> {
+                                navigator.pop()
+                                HomeScreen.openCategory(matches.first().id)
+                            }
+                            else -> authorCategoryCandidates = matches
+                        }
+                    }
                 }
             },
             onFilterButtonClicked = viewModel::showSettingsDialog,
             onRefresh = viewModel::fetchAllFromSource,
             onContinueReading = { continueReading(context, viewModel.getNextUnreadChapter()) },
             onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
+            // P1: 点详情页作者行进作者页（直接 push，详情页本身就是栈顶，不走事件通道）。
+            // 作者栏合写多个人时（“作者A, 作者B”）先弹候选让用户选一个再进。
+            onAuthorClick = { author ->
+                val names = splitAuthorNames(author)
+                when {
+                    names.size > 1 -> authorNameCandidates = names.toList()
+                    names.size == 1 -> navigator.push(AuthorScreen(names.first()))
+                    else -> Unit
+                }
+            },
             onCoverClicked = viewModel::showCoverDialog,
             onShareClicked = { shareManga(context, viewModel.manga, viewModel.source) }.takeIf { isHttpSource },
             onDownloadActionClicked = viewModel::runDownloadAction.takeIf { !successState.source.isLocalOrStub() },
@@ -208,6 +278,10 @@ class MangaScreen(
                     HomeScreen.search(related.title)
                 }
             },
+            // P2: 本地翻译（ML Kit 离线）——标题/简介/标签的译文与切换。
+            translationState = translationState,
+            onTranslateClick = { translationViewModel.translate(successState.manga) },
+            onToggleTranslated = translationViewModel::toggleShowTranslated,
         )
 
         var showScanlatorsDialog by remember { mutableStateOf(false) }
@@ -230,10 +304,14 @@ class MangaScreen(
                     onDismissRequest = onDismissRequest,
                     onEditCategories = { navigator.push(CategoryScreen()) },
                     // V4.3: 跳转模式下确认后只切到目标分类，不修改书的分类归属
+                    // V4.6.22: 先 pop 详情页再发事件，理由同 onJumpToCategory。
                     onConfirm = { include, _ ->
                         if (dialog.jumpOnly) {
                             val target = include.firstOrNull()
-                            scope.launch { HomeScreen.openCategory(target ?: 0) }
+                            scope.launch {
+                                navigator.pop()
+                                HomeScreen.openCategory(target ?: 0)
+                            }
                         } else {
                             // V4.3: 记住本次勾选，下一本新书加入时自动预选
                             viewModel.rememberLastAddedCategories(include)
@@ -342,6 +420,67 @@ class MangaScreen(
                 excludedScanlators = successState.excludedScanlators,
                 onDismissRequest = { showScanlatorsDialog = false },
                 onConfirm = viewModel::setExcludedScanlators,
+            )
+        }
+
+        // P0: 作者名对应多个分组时，弹出候选让用户选；点一个先 pop 再发事件。
+        authorCategoryCandidates?.let { candidates ->
+            AlertDialog(
+                onDismissRequest = { authorCategoryCandidates = null },
+                title = { Text(text = "选择分组") },
+                text = {
+                    LazyColumn {
+                        items(candidates, key = { it.id }) { category ->
+                            Text(
+                                text = category.name,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        authorCategoryCandidates = null
+                                        scope.launch {
+                                            navigator.pop()
+                                            HomeScreen.openCategory(category.id)
+                                        }
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { authorCategoryCandidates = null }) {
+                        Text(text = "取消")
+                    }
+                },
+            )
+        }
+
+        // P1: 详情页作者行合写多个人时，弹出候选让用户选一个作者再进作者页。
+        authorNameCandidates?.let { candidates ->
+            AlertDialog(
+                onDismissRequest = { authorNameCandidates = null },
+                title = { Text(text = "选择作者") },
+                text = {
+                    LazyColumn {
+                        items(candidates, key = { it }) { name ->
+                            Text(
+                                text = name,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        authorNameCandidates = null
+                                        navigator.push(AuthorScreen(name))
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { authorNameCandidates = null }) {
+                        Text(text = "取消")
+                    }
+                },
             )
         }
     }

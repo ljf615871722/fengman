@@ -205,6 +205,58 @@ class LibraryPreferences(
         },
     )
 
+    // P0: 置顶分组 id 列表，顺序即置顶区显示顺序；空列表表示未设置。
+    val pinnedCategoryIds: Preference<List<Long>> = preferenceStore.getObjectFromString(
+        "library_pinned_category_ids",
+        emptyList(),
+        serializer = { ids -> ids.joinToString(",") },
+        deserializer = { serialized ->
+            if (serialized.isEmpty()) emptyList()
+            else serialized.split(",").mapNotNull { it.trim().toLongOrNull() }
+        },
+    )
+
+    // P0: 最近打开分组 id 列表，最新在前，最多保留 5 个。
+    val recentCategoryIds: Preference<List<Long>> = preferenceStore.getObjectFromString(
+        "library_recent_category_ids",
+        emptyList(),
+        serializer = { ids -> ids.joinToString(",") },
+        deserializer = { serialized ->
+            if (serialized.isEmpty()) emptyList()
+            else serialized.split(",").mapNotNull { it.trim().toLongOrNull() }
+        },
+    )
+
+    // P1: 相册式作者网格开关（列表/网格切换，持久化）。
+    val authorGridView: Preference<Boolean> = preferenceStore.getBoolean(
+        "library_author_grid_view",
+        false,
+    )
+
+    // P2: 本地翻译总开关（ML Kit 离线翻译）；关了就不翻，详情页恢复原文。
+    val localTranslationEnabled: Preference<Boolean> = preferenceStore.getBoolean(
+        "library_local_translation_enabled",
+        true,
+    )
+
+    // P3: 单列视图开关（分组列表/作者网格/单列三态切换，持久化；
+    // 与 authorGridView 互斥，同时为 true 时以作者网格为准，切换逻辑见 LibraryTab）。
+    val singleColumnListView: Preference<Boolean> = preferenceStore.getBoolean(
+        "library_single_column_list_view",
+        false,
+    )
+
+    // P1: 全局搜索的最近搜索（最新在前，最多 8 条；用 \u001F 分隔，查询本身极少含此字符）。
+    val recentGlobalSearches: Preference<List<String>> = preferenceStore.getObjectFromString(
+        "library_recent_global_searches",
+        emptyList(),
+        serializer = { queries -> queries.joinToString("\u001F") },
+        deserializer = { serialized ->
+            if (serialized.isEmpty()) emptyList()
+            else serialized.split("\u001F").filter { it.isNotEmpty() }
+        },
+    )
+
     val categorizedDisplaySettings: Preference<Boolean> = preferenceStore.getBoolean("categorized_display", false)
 
     val updateCategories: Preference<Set<String>> = preferenceStore.getStringSet(

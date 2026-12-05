@@ -1,0 +1,18 @@
+CREATE TABLE translation_cache(
+    manga_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    source_lang TEXT NOT NULL,
+    source_text TEXT NOT NULL,
+    translated_text TEXT NOT NULL,
+    cached_at INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, field)
+);
+
+getCached:
+SELECT source_text, translated_text
+FROM translation_cache
+WHERE manga_id = :mangaId AND field = :field;
+
+save:
+INSERT OR REPLACE INTO translation_cache(manga_id, field, source_lang, source_text, translated_text, cached_at)
+VALUES (:mangaId, :field, :sourceLang, :sourceText, :translatedText, :cachedAt);

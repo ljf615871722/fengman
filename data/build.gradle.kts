@@ -45,4 +45,7 @@ dependencies {
 
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.bundles.sqldelight)
+
+    // P2: ML Kit 离线翻译（只翻标题/简介/标签；模型按需下载，绝不打包进 APK）。
+    implementation(libs.mlkit.translate)
 }

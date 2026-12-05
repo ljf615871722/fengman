@@ -1,0 +1,21 @@
+CREATE TABLE author_alias_cache(
+    author_name TEXT NOT NULL,
+    chinese_name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    note TEXT,
+    cached_at INTEGER NOT NULL,
+    PRIMARY KEY(author_name, chinese_name)
+);
+
+getCached:
+SELECT chinese_name, source, note
+FROM author_alias_cache
+WHERE author_name = :authorName;
+
+save:
+INSERT OR REPLACE INTO author_alias_cache(author_name, chinese_name, source, note, cached_at)
+VALUES (:authorName, :chineseName, :source, :note, :cachedAt);
+
+deleteByAuthor:
+DELETE FROM author_alias_cache
+WHERE author_name = :authorName;

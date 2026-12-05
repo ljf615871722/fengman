@@ -1,0 +1,9 @@
+CREATE TABLE translation_cache(
+    manga_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    source_lang TEXT NOT NULL,
+    source_text TEXT NOT NULL,
+    translated_text TEXT NOT NULL,
+    cached_at INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, field)
+);

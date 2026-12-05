@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -73,6 +74,7 @@ import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.manga.MangaTranslationViewModel
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.source.model.SManga
@@ -121,6 +123,10 @@ fun MangaInfoBox(
     isStubSource: Boolean,
     onCoverClick: () -> Unit,
     doSearch: (query: String, global: Boolean) -> Unit,
+    // P1: 点作者行进作者页（为 null 时回落到全局搜索作者）。
+    onAuthorClick: ((String) -> Unit)? = null,
+    // P2: 本地翻译的标题译文（翻完且显示译文时才有）。
+    translatedTitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
@@ -158,6 +164,8 @@ fun MangaInfoBox(
                     isStubSource = isStubSource,
                     onCoverClick = onCoverClick,
                     doSearch = doSearch,
+                    onAuthorClick = onAuthorClick,
+                    translatedTitle = translatedTitle,
                 )
             } else {
                 MangaAndSourceTitlesLarge(
@@ -167,6 +175,8 @@ fun MangaInfoBox(
                     isStubSource = isStubSource,
                     onCoverClick = onCoverClick,
                     doSearch = doSearch,
+                    onAuthorClick = onAuthorClick,
+                    translatedTitle = translatedTitle,
                 )
             }
         }
@@ -188,6 +198,8 @@ fun MangaActionRow(
     modifier: Modifier = Modifier,
     // V4.3: 长按"添加/在书架"按钮，若已在书架则跳到该书所在分类
     onJumpToCategory: (() -> Unit)? = null,
+    // P0: 看这个作者的全部书（按作者名找所属分组）
+    onViewAuthorBooks: (() -> Unit)? = null,
 ) {
     val defaultActionButtonColor = MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
 
@@ -256,6 +268,15 @@ fun MangaActionRow(
                         },
                     )
                 }
+                if (onViewAuthorBooks != null) {
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(MR.strings.action_view_author_books)) },
+                        onClick = {
+                            showFavoriteMenu = false
+                            onViewAuthorBooks()
+                        },
+                    )
+                }
             }
         }
         MangaActionButton(
@@ -311,13 +332,36 @@ fun ExpandableMangaDescription(
     onLibraryTagSearch: (String) -> Unit = {},
     // V4.4: 长按标签直接全局搜索（详情页盖在 HomeScreen 上时先 pop 再 push）
     onGlobalTagSearch: (String) -> Unit = {},
+    // P2: 本地翻译（ML Kit 离线）。translationState 为 null 时不显示翻译入口；
+    // translatedDescription / translatedTags 是翻完且显示译文时的译文。
+    translationState: MangaTranslationViewModel.UiState? = null,
+    translatedDescription: String? = null,
+    translatedTags: List<String>? = null,
+    onTranslateClick: (() -> Unit)? = null,
+    onToggleTranslated: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier) {
         val (expanded, onExpanded) = rememberSaveable {
             mutableStateOf(defaultExpandState)
         }
-        val desc =
-            description.takeIf { !it.isNullOrBlank() } ?: stringResource(MR.strings.description_placeholder)
+        // P2: 翻完且显示译文时简介显示译文，否则原文；没有简介时显示占位（行为不变）。
+        val desc = translatedDescription?.takeIf { it.isNotBlank() }
+            ?: description.takeIf { !it.isNullOrBlank() }
+            ?: stringResource(MR.strings.description_placeholder)
+        val tags = tagsProvider()
+        // P2: 本地翻译入口——只在总开关开着且手机有 Play 服务时出现；
+        // 简介或标签有一项非空才显示（标题只有一行时不单独给入口，标题跟着简介/标签一起翻）。
+        val hasTranslatableContent = !description.isNullOrBlank() || !tags.isNullOrEmpty()
+        if (translationState?.available == true && hasTranslatableContent) {
+            TranslationActionRow(
+                state = translationState,
+                onTranslateClick = onTranslateClick,
+                onToggleTranslated = onToggleTranslated,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+            )
+        }
 
         MangaSummary(
             description = desc,
@@ -329,7 +373,6 @@ fun ExpandableMangaDescription(
                 .padding(horizontal = 16.dp)
                 .clickableNoIndication { onExpanded(!expanded) },
         )
-        val tags = tagsProvider()
         if (!tags.isNullOrEmpty()) {
             Box(
                 modifier = Modifier
@@ -385,15 +428,21 @@ fun ExpandableMangaDescription(
                         },
                     )
                 }
+                // P2: 翻完且显示译文时，标签显示译文；点标签搜的还是原文
+                // （图源只认原文标签），复制的也是原文。行数对不上时回落原文。
+                val displayTags = translatedTags?.takeIf { it.size == tags.size } ?: tags
+                val tagPairs = tags.mapIndexed { index, tag ->
+                    tag to (displayTags.getOrNull(index) ?: tag)
+                }
                 if (expanded) {
                     FlowRow(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                     ) {
-                        tags.forEach { tag ->
+                        tagPairs.forEach { (tag, display) ->
                             TagsChip(
                                 modifier = DefaultTagChipModifier,
-                                text = tag,
+                                text = display,
                                 onClick = {
                                     onTagClick(tag)
                                 },
@@ -408,10 +457,10 @@ fun ExpandableMangaDescription(
                         contentPadding = PaddingValues(horizontal = MaterialTheme.padding.medium),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                     ) {
-                        items(items = tags) { tag ->
+                        items(items = tagPairs) { (tag, display) ->
                             TagsChip(
                                 modifier = DefaultTagChipModifier,
-                                text = tag,
+                                text = display,
                                 onClick = {
                                     onTagClick(tag)
                                 },
@@ -427,6 +476,99 @@ fun ExpandableMangaDescription(
     }
 }
 
+/**
+ * P2: 详情页简介上方的翻译行——一个项目级 TextButton + 一行状态文字。
+ * 不新设计：按钮用本文件已有的 TextButton（项目级 wrapper），状态文字用 bodySmall；
+ * 进行中在文字前放一个 16dp 的 M3 CircularProgressIndicator（主题 primary）——
+ * App 内没有现成的行内进度条，这是最素的标准组件。没装 Play 服务 / 总开关关了时
+ * 整个行不出现（上层已判断 available）。
+ */
+@Composable
+private fun TranslationActionRow(
+    state: MangaTranslationViewModel.UiState,
+    onTranslateClick: (() -> Unit)?,
+    onToggleTranslated: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (state.status) {
+            MangaTranslationViewModel.UiState.Status.Downloading -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(MR.strings.translation_downloading_model),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            MangaTranslationViewModel.UiState.Status.Translating -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(MR.strings.translation_translating),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            MangaTranslationViewModel.UiState.Status.Translated -> {
+                TextButton(onClick = { onToggleTranslated?.invoke() }) {
+                    Text(
+                        text = stringResource(
+                            if (state.showTranslated) {
+                                MR.strings.action_show_original
+                            } else {
+                                MR.strings.action_show_translation
+                            },
+                        ),
+                    )
+                }
+                if (state.needsWifi) {
+                    Text(
+                        text = stringResource(MR.strings.translation_need_wifi),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            MangaTranslationViewModel.UiState.Status.NeedWifi -> {
+                TextButton(onClick = { onTranslateClick?.invoke() }) {
+                    Text(text = stringResource(MR.strings.action_translate))
+                }
+                Text(
+                    text = stringResource(MR.strings.translation_need_wifi),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            MangaTranslationViewModel.UiState.Status.Error -> {
+                TextButton(onClick = { onTranslateClick?.invoke() }) {
+                    Text(text = stringResource(MR.strings.action_translate))
+                }
+                Text(
+                    text = stringResource(MR.strings.translation_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            MangaTranslationViewModel.UiState.Status.Idle -> {
+                TextButton(onClick = { onTranslateClick?.invoke() }) {
+                    Text(text = stringResource(MR.strings.action_translate))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MangaAndSourceTitlesLarge(
     appBarPadding: Dp,
@@ -435,6 +577,10 @@ private fun MangaAndSourceTitlesLarge(
     isStubSource: Boolean,
     onCoverClick: () -> Unit,
     doSearch: (query: String, global: Boolean) -> Unit,
+    // P1: 点作者行进作者页（为 null 时回落到全局搜索作者）。
+    onAuthorClick: ((String) -> Unit)? = null,
+    // P2: 本地翻译的标题译文。
+    translatedTitle: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -460,7 +606,9 @@ private fun MangaAndSourceTitlesLarge(
             source = source,
             isStubSource = isStubSource,
             doSearch = doSearch,
+            onAuthorClick = onAuthorClick,
             textAlign = TextAlign.Center,
+            translatedTitle = translatedTitle,
         )
     }
 }
@@ -473,6 +621,10 @@ private fun MangaAndSourceTitlesSmall(
     isStubSource: Boolean,
     onCoverClick: () -> Unit,
     doSearch: (query: String, global: Boolean) -> Unit,
+    // P1: 点作者行进作者页（为 null 时回落到全局搜索作者）。
+    onAuthorClick: ((String) -> Unit)? = null,
+    // P2: 本地翻译的标题译文。
+    translatedTitle: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -503,6 +655,8 @@ private fun MangaAndSourceTitlesSmall(
                 source = source,
                 isStubSource = isStubSource,
                 doSearch = doSearch,
+                onAuthorClick = onAuthorClick,
+                translatedTitle = translatedTitle,
             )
         }
     }
@@ -517,7 +671,11 @@ private fun ColumnScope.MangaContentInfo(
     source: Source,
     isStubSource: Boolean,
     doSearch: (query: String, global: Boolean) -> Unit,
+    // P1: 点作者行进作者页（为 null 时回落到全局搜索作者）。
+    onAuthorClick: ((String) -> Unit)? = null,
     textAlign: TextAlign? = LocalTextStyle.current.textAlign,
+    // P2: 本地翻译的标题译文（翻完且显示译文时才有）。
+    translatedTitle: String? = null,
 ) {
     val context = LocalContext.current
     Text(
@@ -538,6 +696,18 @@ private fun ColumnScope.MangaContentInfo(
     )
 
     Spacer(modifier = Modifier.height(2.dp))
+
+    // P2: 标题译文——样式抄下面的作者行（titleSmall + secondaryItemAlpha），不新设计；
+    // 译文和原文一样就不显示；点它不搜索（图源只认原文标题）。
+    if (!translatedTitle.isNullOrBlank() && translatedTitle != title) {
+        Text(
+            text = translatedTitle,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.secondaryItemAlpha(),
+            textAlign = textAlign,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+    }
 
     Row(
         modifier = Modifier.secondaryItemAlpha(),
@@ -563,7 +733,7 @@ private fun ColumnScope.MangaContentInfo(
                             )
                         }
                     },
-                    onClick = { if (!author.isNullOrBlank()) doSearch(author, true) },
+                    onClick = { if (!author.isNullOrBlank()) onAuthorClick?.invoke(author) ?: doSearch(author, true) },
                 ),
             textAlign = textAlign,
         )

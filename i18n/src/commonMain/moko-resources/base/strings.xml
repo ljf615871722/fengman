@@ -95,6 +95,16 @@
     <string name="action_add_category">Add category</string>
     <string name="action_edit_categories">Edit categories</string>
     <string name="action_jump_to_category">Jump to category</string>
+    <string name="action_view_author_books">View all books by this author</string>
+    <string name="author_category_not_found">No category found for author "%s"</string>
+    <!-- P2: A–Z 索引 + ML Kit 本地翻译 -->
+    <string name="action_translate">Translate</string>
+    <string name="action_show_original">Show original</string>
+    <string name="action_show_translation">Show translation</string>
+    <string name="translation_downloading_model">Downloading translation model…</string>
+    <string name="translation_translating">Translating…</string>
+    <string name="translation_need_wifi">Wi-Fi is required to download the translation model</string>
+    <string name="translation_failed">Translation failed, tap to retry</string>
     <string name="action_library_search_builder">Search builder</string>
     <string name="library_search_builder_title">Build search query</string>
     <string name="library_search_builder_hint">Tap a field to add it to the search box.</string>
@@ -233,6 +243,9 @@
     <string name="pref_category_general">General</string>
     <string name="pref_category_appearance">Appearance</string>
     <string name="pref_category_library">Library</string>
+    <!-- P2: 本地翻译总开关 -->
+    <string name="pref_local_translation">Local translation</string>
+    <string name="pref_local_translation_summary">Translate titles, descriptions and tags on-device (Japanese/English to Chinese). Models download on demand over Wi-Fi only, never bundled in the app.</string>
     <string name="pref_category_reader">Reader</string>
     <string name="pref_category_downloads">Downloads</string>
     <string name="pref_category_tracking">Tracking</string>
@@ -1136,4 +1149,8 @@
     <string name="action_display_last_updated_badge">Show last updated badge</string>
     <string name="jump_to_category_index">Category index for quick scrolling</string>
     <string name="action_restart_reading">Restart reading</string>
+    <string name="action_author_grid_view">Author grid view</string>
+    <string name="action_author_list_view">List view</string>
+    <string name="action_single_column_view">Single-column view</string>
+    <string name="action_group_filter">Filter within group</string>
 </resources>
