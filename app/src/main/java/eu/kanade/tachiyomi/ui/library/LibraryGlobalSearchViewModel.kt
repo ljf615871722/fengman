@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.AppScope
@@ -34,6 +35,7 @@ import kotlin.time.Duration.Companion.milliseconds
 @ViewModelKey
 @ContributesIntoMap(AppScope::class)
 class LibraryGlobalSearchViewModel(
+    private val context: Context,
     private val getLibraryManga: GetLibraryManga,
     private val getCategories: GetCategories,
     private val libraryPreferences: LibraryPreferences,
@@ -105,7 +107,7 @@ class LibraryGlobalSearchViewModel(
         if (q.isEmpty()) return Results()
 
         val categoryHits = categories.mapNotNull { category ->
-            val displayName = category.alias?.takeIf { it.isNotBlank() } ?: category.visualName
+            val displayName = category.alias?.takeIf { it.isNotBlank() } ?: category.visualName(context)
             val romaji = category.name.toRomaji().takeIf { category.name.containsKana() }
             val hit = category.name.lowercase().contains(q) ||
                 displayName.lowercase().contains(q) ||

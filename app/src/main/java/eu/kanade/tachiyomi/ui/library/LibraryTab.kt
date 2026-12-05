@@ -160,9 +160,9 @@ data object LibraryTab : Tab {
         val globalSearchViewModel = metroViewModel<LibraryGlobalSearchViewModel>()
         val groupFilter by viewModel.groupFilter.collectAsStateWithLifecycle()
         val aliasLookupState by viewModel.aliasLookupState.collectAsStateWithLifecycle()
-        val isAuthorGridView by settingsViewModel.libraryPreferences.authorGridView.asState()
+        val isAuthorGridView by settingsViewModel.libraryPreferences.authorGridView.asState(scope)
         // P3: 单列视图开关（持久化；与作者网格互斥，切换逻辑在下面的 onCycleLibraryView）。
-        val isSingleColumnView by settingsViewModel.libraryPreferences.singleColumnListView.asState()
+        val isSingleColumnView by settingsViewModel.libraryPreferences.singleColumnListView.asState(scope)
         LaunchedEffect(showGlobalSearch) {
             if (showGlobalSearch) globalSearchViewModel.setQuery("")
         }
@@ -627,6 +627,8 @@ data object LibraryTab : Tab {
                 state.selectionMode -> viewModel.clearSelection()
                 state.searchQuery != null -> viewModel.search(null)
                 state.tagFilter != null -> onReturnToManga()
+                // P1: 组内筛选最后清（返回键先清更上层的选择/搜索/标签）；网格视图下筛选条是藏着的，返回键不碰它。
+                (groupFilter != null && !isAuthorGridView && !isSingleColumnView) -> viewModel.setGroupFilter(null)
             }
         }
 
@@ -716,8 +718,6 @@ private fun TagFilterBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // P1: 组内筛选最后清（返回键先清更上层的选择/搜索/标签）；网格视图下筛选条是藏着的，返回键不碰它。
-                (groupFilter != null && !isAuthorGridView && !isSingleColumnView) -> viewModel.setGroupFilter(null)
             }
             IconButton(
                 onClick = onClear,

@@ -27,7 +27,7 @@ private fun hanLatinTransliterate(text: String): String? {
     return try {
         // Transliterator 不是线程安全的；这里只在主线程（组合/remember 里）调用，
         // 仍加锁，防住以后有人从后台线程调。
-        synchronized(transliterator) { transliterator.transform(text) }
+        synchronized(transliterator) { transliterator.transliterate(text) }
     } catch (_: Exception) {
         null
     }
