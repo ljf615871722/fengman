@@ -2,8 +2,10 @@ package mihon.app.di.injekt
 
 import android.app.Application
 import android.content.Context
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import mihon.app.di.AppGraph
@@ -32,6 +34,12 @@ class MetroInjektRegistrar(
 
         NetworkHelper::class.java to { graph.networkHelper },
         JavaScriptEngine::class.java to { graph.javaScriptEngine },
+
+        // 高质量阅读器移植的上游代码用 Injekt.get() 读偏好（ReadingMode.toViewer、
+        // MangaCoverDialog、WebGpuConfig），但桥里原来没这两个类型，一读就崩；
+        // 直接返回图里已有的单例，不新造实例。
+        BasePreferences::class.java to { graph.basePreferences },
+        ReaderPreferences::class.java to { graph.readerPreferences },
     )
 
     override fun <R : Any> getInstance(forType: Type): R = getInstanceOrNull(forType)
