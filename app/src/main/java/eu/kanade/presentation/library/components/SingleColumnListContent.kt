@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.category.visualName
+import eu.kanade.tachiyomi.ui.library.LibraryGroupLayout
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -82,6 +83,11 @@ fun SingleColumnListContent(
     onToggleSelection: (Category, LibraryManga) -> Unit,
     onToggleRangeSelection: (Category, LibraryManga) -> Unit,
     getItemsForCategory: (Category) -> List<LibraryItem>,
+    // 长按分组名改名（key 是 "category:<id>"；不可改名的分组返回 false 时不挂长按）。
+    canRenameGroup: (String) -> Boolean = { false },
+    onRenameGroup: (String) -> Unit = {},
+    // 滚动位置记忆：把当前区段布局上报给 ViewModel（与动态分组视图同款）。
+    onLayoutChanged: (List<LibraryGroupLayout>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -117,6 +123,18 @@ fun SingleColumnListContent(
         section
     }
 
+    // 滚动位置记忆：把当前区段布局（组 key、组头索引、组内行数）上报给 ViewModel。
+    // 与 sections 同一轮组合算出，索引与实际渲染内容对得上；折叠的分组行数为 0。
+    val sectionLayouts = sections.map { section ->
+        val key = "category:${section.category.id}"
+        LibraryGroupLayout(
+            key = key,
+            headerIndex = section.headerIndex,
+            rowCount = if (key in collapsedKeys) 0 else section.items.size,
+        )
+    }
+    LaunchedEffect(sectionLayouts) { onLayoutChanged(sectionLayouts) }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val trackTopPx = with(density) { contentPadding.calculateTopPadding().toPx() }
@@ -149,6 +167,11 @@ fun SingleColumnListContent(
                             isDynamic = false,
                             collapsed = key in collapsedKeys,
                             onToggleCollapse = { onToggleCollapse(key) },
+                            onRename = if (canRenameGroup(key)) {
+                                { onRenameGroup(key) }
+                            } else {
+                                null
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.tachiyomi.ui.library.LibraryGroup
+import eu.kanade.tachiyomi.ui.library.LibraryGroupLayout
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,6 +76,12 @@ fun LibraryDynamicContent(
     // P2: 当前分组是不是按标题排序（LibraryTab 从 ViewModel 的 currentGroupSort 算；
     // 字母轨只在按标题排序时显示，按最近等排序不显示）。
     isNameSorted: Boolean = false,
+    // 长按分组名改名（key 是分组 key；不可改名的分组返回 false 时不挂长按）。
+    canRenameGroup: (String) -> Boolean = { false },
+    onRenameGroup: (String) -> Unit = {},
+    // 滚动位置记忆：把当前分组布局上报给 ViewModel（存时扁平行号→分组锚点，
+    // 冷启动恢复时分组锚点→扁平行号；布局随折叠/排序/显示模式变，每次变都上报）。
+    onLayoutChanged: (List<LibraryGroupLayout>) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
@@ -172,9 +179,13 @@ fun LibraryDynamicContent(
         isNameSorted && totalBooks > AZ_RAIL_MIN_ITEMS &&
         searchQuery.isNullOrEmpty() && tagFilter == null && selection.isEmpty()
     // 分组头在列表里的绝对索引（当前字母高亮 + 跳转都用它）。
-    val headerIndices = remember(groups, collapsedGroups, searchQuery, displayMode, columns) {
-        groupHeaderIndices(groups, collapsedGroups, searchQuery, displayMode, columns)
+    // 布局（组 key、组头索引、组内行数）由同一份 remember 算出，上报给 ViewModel
+    // 做滚动位置记忆；headerIndices 从布局里取，保证两边永远是同一套算法。
+    val layouts = remember(groups, collapsedGroups, searchQuery, displayMode, columns) {
+        groupLayouts(groups, collapsedGroups, searchQuery, displayMode, columns)
     }
+    val headerIndices = remember(layouts) { layouts.map { it.headerIndex } }
+    LaunchedEffect(layouts) { onLayoutChanged(layouts) }
     val currentAzLetter = remember(listState.firstVisibleItemIndex, headerIndices, azEntries) {
         val firstVisible = listState.firstVisibleItemIndex
         val groupIndex = headerIndices.indexOfLast { it <= firstVisible }.coerceAtLeast(0)
@@ -273,6 +284,11 @@ fun LibraryDynamicContent(
                             isDynamic = group.isDynamic,
                             collapsed = group.key in collapsedGroups,
                             onToggleCollapse = { onToggleGroupCollapsed(group.key) },
+                            onRename = if (canRenameGroup(group.key)) {
+                                { onRenameGroup(group.key) }
+                            } else {
+                                null
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -503,6 +519,32 @@ private fun LazyListScope.stickyHeaderGroup(
     }
 }
 
+/** 各分组在长列表里的布局（组 key、组头绝对索引、组内行数），滚动位置记忆上报用。 */
+private fun groupLayouts(
+    groups: List<LibraryGroup>,
+    collapsedGroups: Set<String>,
+    searchQuery: String?,
+    displayMode: LibraryDisplayMode,
+    columns: Int,
+): List<LibraryGroupLayout> {
+    val layouts = ArrayList<LibraryGroupLayout>(groups.size)
+    var absolute = 0
+    if (!searchQuery.isNullOrEmpty()) absolute += 1 // 全局搜索项占位
+    val perRow = if (displayMode == LibraryDisplayMode.List) 1 else (if (columns == 0) 3 else columns.coerceAtLeast(1))
+    for (i in groups.indices) {
+        val headerIndex = absolute // 该组 sticky header
+        absolute += 1
+        var rowCount = 0
+        if (groups[i].key !in collapsedGroups) {
+            val count = groups[i].items.size
+            rowCount = if (perRow == 1) count else (count + perRow - 1) / perRow
+            absolute += rowCount
+        }
+        layouts += LibraryGroupLayout(groups[i].key, headerIndex, rowCount)
+    }
+    return layouts
+}
+
 /** 所有分组头的绝对索引（与 groupHeaderIndex 同一套算法，供字母轨高亮/跳转复用）。 */
 private fun groupHeaderIndices(
     groups: List<LibraryGroup>,
@@ -511,19 +553,8 @@ private fun groupHeaderIndices(
     displayMode: LibraryDisplayMode,
     columns: Int,
 ): List<Int> {
-    val indices = ArrayList<Int>(groups.size)
-    var absolute = 0
-    if (!searchQuery.isNullOrEmpty()) absolute += 1 // 全局搜索项占位
-    val perRow = if (displayMode == LibraryDisplayMode.List) 1 else (if (columns == 0) 3 else columns.coerceAtLeast(1))
-    for (i in groups.indices) {
-        indices += absolute // 该组 sticky header
-        absolute += 1
-        if (groups[i].key !in collapsedGroups) {
-            val count = groups[i].items.size
-            absolute += if (perRow == 1) count else (count + perRow - 1) / perRow
-        }
-    }
-    return indices
+    return groupLayouts(groups, collapsedGroups, searchQuery, displayMode, columns)
+        .map { it.headerIndex }
 }
 
 /** 计算某个分组头在 LazyColumn 中的绝对索引（含全局搜索项）。 */

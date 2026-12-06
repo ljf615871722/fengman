@@ -46,6 +46,7 @@ import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.core.preference.asState
+import eu.kanade.presentation.category.components.CategoryRenameDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
@@ -174,6 +175,9 @@ data object LibraryTab : Tab {
         val isAuthorGridView by settingsViewModel.libraryPreferences.authorGridView.asState(scope)
         // P3: 单列视图开关（持久化；与作者网格互斥，切换在显示设置里）。
         val isSingleColumnView by settingsViewModel.libraryPreferences.singleColumnListView.asState(scope)
+        // 一键展开/折叠全部分组：只在能折叠分组的视图里显示（合并一列 + P3 单列）。
+        val showAllCategoriesInOneList by settingsViewModel.libraryPreferences.showAllCategoriesInOneList.asState(scope)
+        val showToggleAllGroups = isSingleColumnView || (!isAuthorGridView && showAllCategoriesInOneList)
         LaunchedEffect(showGlobalSearch) {
             if (showGlobalSearch) globalSearchViewModel.setQuery("")
         }
@@ -233,6 +237,13 @@ data object LibraryTab : Tab {
                     // P1: 网格视图开着时不显示组内筛选入口（网格不受筛选影响）。
                     // P3: 单列视图同样不显示（单列是全部分组总览，组内筛选只对当前分组生效）。
                     onClickGroupFilter = if (isAuthorGridView || isSingleColumnView) null else ({ showGroupFilter = true }),
+                    // 一键展开/折叠全部：有折叠的就展开全部，全展开了就折叠全部。
+                    onClickToggleAllGroups = if (showToggleAllGroups) {
+                        { viewModel.setAllGroupsCollapsed(state.collapsedGroups.isEmpty()) }
+                    } else {
+                        null
+                    },
+                    hasCollapsedGroups = state.collapsedGroups.isNotEmpty(),
                     // For scroll overlay when no tab
                     scrollBehavior = scrollBehavior.takeIf { !state.showCategoryTabs },
                 )
@@ -333,6 +344,11 @@ data object LibraryTab : Tab {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             },
                             getItemsForCategory = viewModel::getItemsForCategory,
+                            // 长按分组名改名。
+                            canRenameGroup = viewModel::canRenameGroup,
+                            onRenameGroup = viewModel::openRenameGroupDialog,
+                            // 滚动位置记忆：上报区段布局。
+                            onLayoutChanged = viewModel::onSingleColumnLayoutChanged,
                         )
                     } else if (state.displayedGroups.isNotEmpty() &&
                         settingsViewModel.libraryPreferences.showAllCategoriesInOneList.get()
@@ -388,6 +404,11 @@ data object LibraryTab : Tab {
                             isNameSorted = dynamicAzIsNameSorted,
                             tagReturnMangaTitle = state.tagReturnMangaTitle,
                             onReturnToManga = onReturnToManga,
+                            // 长按分组名改名。
+                            canRenameGroup = viewModel::canRenameGroup,
+                            onRenameGroup = viewModel::openRenameGroupDialog,
+                            // 滚动位置记忆：上报分组布局。
+                            onLayoutChanged = viewModel::onDynamicLayoutChanged,
                         )
                     } else {
                     LibraryContent(
@@ -522,6 +543,14 @@ data object LibraryTab : Tab {
                     currentSort = viewModel.currentGroupSort(dialog.key),
                     onSelect = { mode, direction -> viewModel.setGroupSort(dialog.key, mode, direction) },
                     onDismiss = onDismissRequest,
+                )
+            }
+            is LibraryViewModel.Dialog.RenameGroup -> {
+                CategoryRenameDialog(
+                    onDismissRequest = onDismissRequest,
+                    onRename = { name -> viewModel.renameGroup(dialog.categoryId, name) },
+                    categories = state.displayedCategories.map { it.name },
+                    category = dialog.currentName,
                 )
             }
             null -> {}

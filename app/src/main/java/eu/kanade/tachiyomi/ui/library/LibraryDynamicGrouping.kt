@@ -14,6 +14,19 @@ data class LibraryGroup(
     val isDynamic: Boolean,
 )
 
+/**
+ * 书架滚动位置记忆的分组锚点：一个分组在长列表里的布局。
+ * [headerIndex] 是组头在 LazyColumn 里的扁平行号，[rowCount] 是该组展开时占的行数
+ * （列表模式 1 行 1 本，网格模式按列数折行；折叠时为 0）。
+ * 由各长列表视图在组合时算好上报给 ViewModel：存时用它把扁平行号换算成分组锚点，
+ * 冷启动恢复时用它把分组锚点换算回扁平行号——折叠状态变了行号就变了，单存行号会对不上。
+ */
+data class LibraryGroupLayout(
+    val key: String,
+    val headerIndex: Int,
+    val rowCount: Int,
+)
+
 object LibraryDynamicGrouping {
 
     /** 未分组/无标签/未知作者等缺省分组的展示名。 */

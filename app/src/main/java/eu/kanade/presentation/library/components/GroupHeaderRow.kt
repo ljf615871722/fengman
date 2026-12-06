@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,10 @@ fun GroupHeaderRow(
     isDynamic: Boolean,
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
+    // 长按分组名改名（为 null 时不挂长按）。点名字也是折叠/展开，与箭头一致；
+    // 4.6.27 的教训：不要把 clickable 和 pointerInput detectTapGestures 叠在一起，
+    // 外层会吃掉点击——用 combinedClickable。
+    onRename: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -88,7 +93,17 @@ fun GroupHeaderRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 4.dp)
+                .then(
+                    if (onRename != null) {
+                        Modifier.combinedClickable(
+                            onClick = onToggleCollapse,
+                            onLongClick = onRename,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
         )
 
         // 数量角标。

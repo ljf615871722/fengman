@@ -38,6 +38,8 @@ import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.FlipToBack
 import mihon.icons.materialsymbols.rounded.Folder
+import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
+import mihon.icons.materialsymbols.rounded.KeyboardArrowUp
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.SelectAll
 import mihon.icons.materialsymbols.rounded.MoreVert
@@ -70,6 +72,9 @@ fun LibraryToolbar(
     // P1: 全局搜索入口、组内筛选（为 null 时不显示对应入口）。
     onClickGlobalSearch: (() -> Unit)? = null,
     onClickGroupFilter: (() -> Unit)? = null,
+    // 一键展开/折叠全部分组（为 null 时不显示该菜单项；hasCollapsedGroups 决定文案）。
+    onClickToggleAllGroups: (() -> Unit)? = null,
+    hasCollapsedGroups: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) = when {
     selectedCount > 0 -> LibrarySelectionToolbar(
@@ -94,6 +99,9 @@ fun LibraryToolbar(
         // P1: 全局搜索入口、组内筛选。
         onClickGlobalSearch = onClickGlobalSearch,
         onClickGroupFilter = onClickGroupFilter,
+        // 一键展开/折叠全部分组。
+        onClickToggleAllGroups = onClickToggleAllGroups,
+        hasCollapsedGroups = hasCollapsedGroups,
         scrollBehavior = scrollBehavior,
     )
 }
@@ -115,6 +123,9 @@ private fun LibraryRegularToolbar(
     // P1: 全局搜索入口、组内筛选（为 null 时不显示对应入口）。
     onClickGlobalSearch: (() -> Unit)? = null,
     onClickGroupFilter: (() -> Unit)? = null,
+    // 一键展开/折叠全部分组（为 null 时不显示该菜单项；hasCollapsedGroups 决定文案）。
+    onClickToggleAllGroups: (() -> Unit)? = null,
+    hasCollapsedGroups: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
     // Fork V4.6.21：搜索打开时，右上角多一个可视化查询构造器入口（J2K 同款），
@@ -211,6 +222,20 @@ private fun LibraryRegularToolbar(
                             title = stringResource(MR.strings.action_group_filter),
                             icon = MaterialSymbols.Rounded.FilterList,
                             onClick = onClickGroupFilter,
+                        )
+                    } else {
+                        null
+                    },
+                    // 一键展开/折叠全部分组：有折叠的显示“展开全部”，全展开了显示“折叠全部”。
+                    if (onClickToggleAllGroups != null) {
+                        AppBar.OverflowAction(
+                            title = if (hasCollapsedGroups) "展开全部" else "折叠全部",
+                            icon = if (hasCollapsedGroups) {
+                                MaterialSymbols.Rounded.KeyboardArrowDown
+                            } else {
+                                MaterialSymbols.Rounded.KeyboardArrowUp
+                            },
+                            onClick = onClickToggleAllGroups,
                         )
                     } else {
                         null

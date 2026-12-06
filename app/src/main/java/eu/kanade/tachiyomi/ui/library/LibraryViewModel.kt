@@ -70,6 +70,7 @@ import tachiyomi.domain.authoralias.model.AliasLookupResult
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.GroupLibraryByAuthor
+import tachiyomi.domain.category.interactor.RenameCategory
 import tachiyomi.domain.category.interactor.SetCategoryAlias
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
@@ -115,6 +116,8 @@ class LibraryViewModel(
     private val groupLibraryByAuthor: GroupLibraryByAuthor,
     // P0: 设置分组中文备注名。
     private val setCategoryAlias: SetCategoryAlias,
+    // 分组改名（长按分组名）：复用现成的 RenameCategory。
+    private val renameCategory: RenameCategory,
     // P1: 公共库查中文名（备注名编辑弹层用）。
     private val authorAliasLookup: AuthorAliasLookup,
     private val preferences: BasePreferences,
@@ -185,25 +188,96 @@ class LibraryViewModel(
 
     // 滚动位置保存在 ViewModel 里：进详情页再回来时列表位置不丢失
     // （放 composable 里用 remember 的话，页面离开组合后状态就丢了）。
-    // 2026-12-06 书架位置记忆（J2K 同款思路）：初始位置直接取上次存的条目索引 +
-    // 像素偏移，冷启动打开就是上次的位置（瞬间定位，无动画，不会像 V4.6.7 那样
-    // 看着列表自己滑下去）；存的值越界时 LazyListState 会钳到有效范围。
+    // 2026-12-06 书架位置记忆（按分组锚定）：冷启动先按上次存的扁平行号瞬间定位
+    // （无动画，不会像 V4.6.7 那样看着列表自己滑下去），分组还没加载时只能这么
+    // 定；拿到布局上报后，再按分组锚点纠正一次（见 maybeRestoreDynamicScroll）。
+    // 存的值越界时 LazyListState 会钳到有效范围。
     val libraryListState = LazyListState(
-        firstVisibleItemIndex = libraryPreferences.libraryScrollItemIndex.get().coerceAtLeast(0),
-        firstVisibleItemScrollOffset = libraryPreferences.libraryScrollItemOffset.get().coerceAtLeast(0),
+        firstVisibleItemIndex = libraryPreferences.libraryScrollFlatIndex.get().coerceAtLeast(0),
+        firstVisibleItemScrollOffset = libraryPreferences.libraryScrollPixelOffset.get().coerceAtLeast(0),
     )
 
     // P3: 单列视图的滚动位置（与 libraryListState 同理，进详情页再回来不丢；位置记忆同款）。
     val singleColumnListState = LazyListState(
-        firstVisibleItemIndex = libraryPreferences.singleColumnScrollItemIndex.get().coerceAtLeast(0),
-        firstVisibleItemScrollOffset = libraryPreferences.singleColumnScrollItemOffset.get().coerceAtLeast(0),
+        firstVisibleItemIndex = libraryPreferences.singleColumnScrollFlatIndex.get().coerceAtLeast(0),
+        firstVisibleItemScrollOffset = libraryPreferences.singleColumnScrollPixelOffset.get().coerceAtLeast(0),
     )
 
+    // 书架滚动位置记忆（按分组锚定）：两个视图各自最新一次上报的分组布局
+    // （组 key → 组头扁平行号 + 组内行数），由对应 composable 在组合时上报。
+    // 存时用它把扁平行号换算成分组锚点，恢复时用它把分组锚点换算回扁平行号。
+    private var dynamicGroupLayouts: List<LibraryGroupLayout> = emptyList()
+    private var singleColumnGroupLayouts: List<LibraryGroupLayout> = emptyList()
+    // 冷启动恢复只做一次：布局上报只在首次有数据时触发纠正，之后用户自己滚、
+    // 折叠、排序都不再干预位置。
+    private var dynamicScrollRestored = false
+    private var singleColumnScrollRestored = false
+
+    /**
+     * 动态分组长列表上报当前分组布局（每次折叠/排序/显示模式变化都会重算重报）。
+     * 存一份最新布局供保存时换算，并顺带做一次冷启动恢复纠正。
+     */
+    fun onDynamicLayoutChanged(layouts: List<LibraryGroupLayout>) {
+        if (layouts != dynamicGroupLayouts) dynamicGroupLayouts = layouts
+        maybeRestoreDynamicScroll()
+    }
+
+    /** P3 单列视图同款（布局结构不同，分开存）。 */
+    fun onSingleColumnLayoutChanged(layouts: List<LibraryGroupLayout>) {
+        if (layouts != singleColumnGroupLayouts) singleColumnGroupLayouts = layouts
+        maybeRestoreSingleColumnScroll()
+    }
+
+    /**
+     * 冷启动恢复纠正（只做一次）：按存的分组 key 在当前布局里找到组头行号，
+     * 再加组内行偏移（钳在该组当前跨度内；折叠了跨度是 0，偏移钳成 0，就是组头）。
+     * 分组找不到了（删了）就回顶部。布局还没上报（首次组合、分组还没加载）时
+     * 不动，等下一次上报再试。布局没变过时算出的目标和初值一样，不滚动。
+     */
+    private fun maybeRestoreDynamicScroll() {
+        if (dynamicScrollRestored) return
+        val layouts = dynamicGroupLayouts
+        if (layouts.isEmpty()) return
+        dynamicScrollRestored = true
+        val groupKey = libraryPreferences.libraryScrollGroupKey.get()
+        if (groupKey.isBlank()) return
+        val rowOffset = libraryPreferences.libraryScrollRowOffset.get().coerceAtLeast(0)
+        val pixelOffset = libraryPreferences.libraryScrollPixelOffset.get().coerceAtLeast(0)
+        val target = layouts.firstOrNull { it.key == groupKey }
+            ?.let { it.headerIndex + rowOffset.coerceAtMost(it.rowCount) }
+            ?: 0
+        if (target != libraryListState.firstVisibleItemIndex ||
+            pixelOffset != libraryListState.firstVisibleItemScrollOffset
+        ) {
+            viewModelScope.launch { libraryListState.scrollToItem(target, pixelOffset) }
+        }
+    }
+
+    /** P3 单列视图同款。 */
+    private fun maybeRestoreSingleColumnScroll() {
+        if (singleColumnScrollRestored) return
+        val layouts = singleColumnGroupLayouts
+        if (layouts.isEmpty()) return
+        singleColumnScrollRestored = true
+        val groupKey = libraryPreferences.singleColumnScrollGroupKey.get()
+        if (groupKey.isBlank()) return
+        val rowOffset = libraryPreferences.singleColumnScrollRowOffset.get().coerceAtLeast(0)
+        val pixelOffset = libraryPreferences.singleColumnScrollPixelOffset.get().coerceAtLeast(0)
+        val target = layouts.firstOrNull { it.key == groupKey }
+            ?.let { it.headerIndex + rowOffset.coerceAtMost(it.rowCount) }
+            ?: 0
+        if (target != singleColumnListState.firstVisibleItemIndex ||
+            pixelOffset != singleColumnListState.firstVisibleItemScrollOffset
+        ) {
+            viewModelScope.launch { singleColumnListState.scrollToItem(target, pixelOffset) }
+        }
+    }
+
     init {
-        // 书架滚动位置记忆（J2K 同款思路）：滚动停下 500ms 后把当前位置写偏好，
-        // 下次冷启动直接从这个位置打开。只在普通书架视图下存——搜索、标签筛选、
-        // 组内筛选时列表是过滤后的，索引在完整列表里不通用，存了反而错位。
-        // 两个视图分开存（条目排布不同，索引不通用）；对应视图没显示时 state
+        // 书架滚动位置记忆（按分组锚定）：滚动停下 500ms 后把当前位置写偏好，
+        // 下次冷启动按分组锚点恢复。只在普通书架视图下存——搜索、标签筛选、
+        // 组内筛选时列表是过滤后的，锚点在完整列表里不通用，存了反而错位。
+        // 两个视图分开存（条目排布不同，锚点不通用）；对应视图没显示时 state
         // 不动，不会误写。
         // 注意：这个 init 必须放在 libraryListState / singleColumnListState
         // 声明之后——viewModelScope 是 Main.immediate，launch 会立即开始执行，
@@ -219,8 +293,16 @@ class LibraryViewModel(
                     if (!state.searchQuery.isNullOrEmpty() || state.tagFilter != null || groupFilter.value != null) {
                         return@collect
                     }
-                    libraryPreferences.libraryScrollItemIndex.set(index)
-                    libraryPreferences.libraryScrollItemOffset.set(offset)
+                    // 扁平行号 → 分组锚点：取不大于当前行号的最后一个分组头，
+                    // 存“分组 key + 组内行偏移（当前行号 - 组头行号）+ 像素偏移”，
+                    // 再把扁平行号也存一份（冷启动瞬间定位用）。布局还没上报
+                    // （首次组合前）时跳过，等下一次停下再存。
+                    val anchor = dynamicGroupLayouts.lastOrNull { it.headerIndex <= index }
+                        ?: return@collect
+                    libraryPreferences.libraryScrollGroupKey.set(anchor.key)
+                    libraryPreferences.libraryScrollRowOffset.set(index - anchor.headerIndex)
+                    libraryPreferences.libraryScrollPixelOffset.set(offset)
+                    libraryPreferences.libraryScrollFlatIndex.set(index)
                 }
         }
         viewModelScope.launch {
@@ -233,8 +315,12 @@ class LibraryViewModel(
                     if (!state.searchQuery.isNullOrEmpty() || state.tagFilter != null || groupFilter.value != null) {
                         return@collect
                     }
-                    libraryPreferences.singleColumnScrollItemIndex.set(index)
-                    libraryPreferences.singleColumnScrollItemOffset.set(offset)
+                    val anchor = singleColumnGroupLayouts.lastOrNull { it.headerIndex <= index }
+                        ?: return@collect
+                    libraryPreferences.singleColumnScrollGroupKey.set(anchor.key)
+                    libraryPreferences.singleColumnScrollRowOffset.set(index - anchor.headerIndex)
+                    libraryPreferences.singleColumnScrollPixelOffset.set(offset)
+                    libraryPreferences.singleColumnScrollFlatIndex.set(index)
                 }
         }
     }
@@ -1451,6 +1537,20 @@ class LibraryViewModel(
     }
 
     /**
+     * 一键展开/折叠所有分组：展开 = 清空折叠集合；折叠 = 把当前所有分组的 key 都加进去。
+     * 只在能折叠分组的视图（合并一列、P3 单列）里提供入口。
+     */
+    fun setAllGroupsCollapsed(collapsed: Boolean) {
+        val updated = if (collapsed) {
+            state.value.displayedGroups.map { it.key }.toSet()
+        } else {
+            emptySet()
+        }
+        collapsedGroupKeys.update { updated }
+        libraryPreferences.collapsedGroupKeys.set(updated)
+    }
+
+    /**
      * 单组刷新：仅使该组排序缓存失效并重新排序。
      * 由于排序缓存按 [SortCacheKey] 分键，这里丢掉整个数据版本缓存即可保证该组下次读取时重排。
      */
@@ -1496,6 +1596,28 @@ class LibraryViewModel(
         closeDialog()
     }
 
+    /** 该分组是否可改名：真实分类才可改；“未分组”兜底组（无数据库行）与非分类组不可改。 */
+    fun canRenameGroup(key: String): Boolean {
+        val categoryId = key.removePrefix("category:").toLongOrNull()
+            .takeIf { key.startsWith("category:") } ?: return false
+        return state.value.libraryData.categories.any { it.id == categoryId }
+    }
+
+    /** 打开某分组的改名对话框（初值是分类本身的名字，不是备注名）。 */
+    fun openRenameGroupDialog(key: String) {
+        val categoryId = key.removePrefix("category:").toLongOrNull()
+            .takeIf { key.startsWith("category:") } ?: return
+        val category = state.value.libraryData.categories.find { it.id == categoryId } ?: return
+        dialog.update { Dialog.RenameGroup(category.id, category.name) }
+    }
+
+    /** 分组改名：调现成的 RenameCategory 写库；分类流重发后书架自动刷新新名字。 */
+    fun renameGroup(categoryId: Long, name: String) {
+        viewModelScope.launch {
+            renameCategory.await(categoryId, name)
+        }
+    }
+
     fun openChangeCategoryDialog() {
         viewModelScope.launch {
             // Create a copy of selected manga
@@ -1539,6 +1661,9 @@ class LibraryViewModel(
 
         /** 单组排序对话框：key 定位分组，label 用于标题展示。 */
         data class SortGroup(val key: String, val label: String) : Dialog
+
+        /** 分组改名对话框：categoryId 定位分类，currentName 是分类本身的名字（输入框初值）。 */
+        data class RenameGroup(val categoryId: Long, val currentName: String) : Dialog
     }
 
     @Immutable

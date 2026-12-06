@@ -168,26 +168,43 @@ class LibraryPreferences(
         0,
     )
 
-    // 书架滚动位置记忆（J2K 同款思路：滚动时存、冷启动时恢复；J2K 只记到分组头，
-    // 这里直接记条目索引 + 像素偏移，恢复到精确位置）。
-    // 动态分组长列表用。只在普通书架视图下存：搜索、标签筛选、组内筛选时列表是
-    // 过滤后的，索引在完整列表里不通用，存了反而错位。
-    val libraryScrollItemIndex: Preference<Int> = preferenceStore.getInt(
-        Preference.appStateKey("library_scroll_item_index"),
+    // 书架滚动位置记忆（按分组锚定）：存“分组 key + 组内行偏移 + 像素偏移”，
+    // 外加一个扁平行号——冷启动时 LazyListState 创建时分组还没加载，只能先按
+    // 行号瞬间定位，等布局上报后再按分组锚点纠正一次。折叠状态变了行号就变了，
+    // 单存行号会对不上，按分组记才对得上。只在普通书架视图下存：搜索、标签筛选、
+    // 组内筛选时列表是过滤后的，锚点在完整列表里不通用，存了反而错位。
+    val libraryScrollGroupKey: Preference<String> = preferenceStore.getString(
+        Preference.appStateKey("library_scroll_group_key"),
+        "",
+    )
+    val libraryScrollRowOffset: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("library_scroll_row_offset"),
         0,
     )
-    val libraryScrollItemOffset: Preference<Int> = preferenceStore.getInt(
-        Preference.appStateKey("library_scroll_item_offset"),
+    val libraryScrollPixelOffset: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("library_scroll_pixel_offset"),
+        0,
+    )
+    val libraryScrollFlatIndex: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("library_scroll_flat_index"),
         0,
     )
 
-    // P3 单列视图同款（与动态列表分开存：两边的条目排布不同，索引不通用）。
-    val singleColumnScrollItemIndex: Preference<Int> = preferenceStore.getInt(
-        Preference.appStateKey("library_single_column_scroll_item_index"),
+    // P3 单列视图同款（与动态列表分开存：两边的条目排布不同，锚点不通用）。
+    val singleColumnScrollGroupKey: Preference<String> = preferenceStore.getString(
+        Preference.appStateKey("library_single_column_scroll_group_key"),
+        "",
+    )
+    val singleColumnScrollRowOffset: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("library_single_column_scroll_row_offset"),
         0,
     )
-    val singleColumnScrollItemOffset: Preference<Int> = preferenceStore.getInt(
-        Preference.appStateKey("library_single_column_scroll_item_offset"),
+    val singleColumnScrollPixelOffset: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("library_single_column_scroll_pixel_offset"),
+        0,
+    )
+    val singleColumnScrollFlatIndex: Preference<Int> = preferenceStore.getInt(
+        Preference.appStateKey("library_single_column_scroll_flat_index"),
         0,
     )
 
