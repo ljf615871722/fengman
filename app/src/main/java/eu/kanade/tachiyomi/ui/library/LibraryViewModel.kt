@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.library
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastFilter
 import androidx.compose.ui.util.fastMap
@@ -93,6 +94,7 @@ import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -183,10 +185,59 @@ class LibraryViewModel(
 
     // 滚动位置保存在 ViewModel 里：进详情页再回来时列表位置不丢失
     // （放 composable 里用 remember 的话，页面离开组合后状态就丢了）。
-    val libraryListState = LazyListState()
+    // 2026-12-06 书架位置记忆（J2K 同款思路）：初始位置直接取上次存的条目索引 +
+    // 像素偏移，冷启动打开就是上次的位置（瞬间定位，无动画，不会像 V4.6.7 那样
+    // 看着列表自己滑下去）；存的值越界时 LazyListState 会钳到有效范围。
+    val libraryListState = LazyListState(
+        firstVisibleItemIndex = libraryPreferences.libraryScrollItemIndex.get().coerceAtLeast(0),
+        firstVisibleItemScrollOffset = libraryPreferences.libraryScrollItemOffset.get().coerceAtLeast(0),
+    )
 
-    // P3: 单列视图的滚动位置（与 libraryListState 同理，进详情页再回来不丢）。
-    val singleColumnListState = LazyListState()
+    // P3: 单列视图的滚动位置（与 libraryListState 同理，进详情页再回来不丢；位置记忆同款）。
+    val singleColumnListState = LazyListState(
+        firstVisibleItemIndex = libraryPreferences.singleColumnScrollItemIndex.get().coerceAtLeast(0),
+        firstVisibleItemScrollOffset = libraryPreferences.singleColumnScrollItemOffset.get().coerceAtLeast(0),
+    )
+
+    init {
+        // 书架滚动位置记忆（J2K 同款思路）：滚动停下 500ms 后把当前位置写偏好，
+        // 下次冷启动直接从这个位置打开。只在普通书架视图下存——搜索、标签筛选、
+        // 组内筛选时列表是过滤后的，索引在完整列表里不通用，存了反而错位。
+        // 两个视图分开存（条目排布不同，索引不通用）；对应视图没显示时 state
+        // 不动，不会误写。
+        // 注意：这个 init 必须放在 libraryListState / singleColumnListState
+        // 声明之后——viewModelScope 是 Main.immediate，launch 会立即开始执行，
+        // snapshotFlow 第一次收集就读 state，放在前面的 init 里会在 state
+        // 初始化之前读到空值而崩溃。
+        viewModelScope.launch {
+            snapshotFlow {
+                libraryListState.firstVisibleItemIndex to libraryListState.firstVisibleItemScrollOffset
+            }
+                .debounce(500.milliseconds)
+                .collect { (index, offset) ->
+                    val state = state.value
+                    if (!state.searchQuery.isNullOrEmpty() || state.tagFilter != null || groupFilter.value != null) {
+                        return@collect
+                    }
+                    libraryPreferences.libraryScrollItemIndex.set(index)
+                    libraryPreferences.libraryScrollItemOffset.set(offset)
+                }
+        }
+        viewModelScope.launch {
+            snapshotFlow {
+                singleColumnListState.firstVisibleItemIndex to singleColumnListState.firstVisibleItemScrollOffset
+            }
+                .debounce(500.milliseconds)
+                .collect { (index, offset) ->
+                    val state = state.value
+                    if (!state.searchQuery.isNullOrEmpty() || state.tagFilter != null || groupFilter.value != null) {
+                        return@collect
+                    }
+                    libraryPreferences.singleColumnScrollItemIndex.set(index)
+                    libraryPreferences.singleColumnScrollItemOffset.set(offset)
+                }
+        }
+    }
 
     // 新增：隐藏分类集合。低频偏好用 MutableStateFlow 缓存，setter 同步更新，
     // 不进入顶层 combine，避免触及 Kotlin 1.11.0 的 5 flow 上限。
