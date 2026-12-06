@@ -84,6 +84,7 @@ import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.SubscriberGate
 import tachiyomi.core.common.util.lang.pausedWhileUnsubscribed
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
@@ -133,6 +134,7 @@ class MangaViewModel(
     private val updateChapter: UpdateChapter,
     private val updateManga: UpdateManga,
     private val getCategories: GetCategories,
+    private val createCategoryWithName: CreateCategoryWithName,
     private val getTracks: GetTracks,
     private val addTracks: AddTracks,
     private val setMangaCategories: SetMangaCategories,
@@ -631,6 +633,23 @@ class MangaViewModel(
 
         viewModelScope.launch {
             updateManga.awaitUpdateFavorite(manga.id, true)
+        }
+    }
+
+    // Fork: 设置分类框右上角 + 直接新建分组并把当前书加进去，
+    // 不用先退到编辑页。新建后顺手记为上次勾选的分类。
+    fun createCategoryAndAssign(manga: Manga, name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            when (createCategoryWithName.await(name)) {
+                is CreateCategoryWithName.Result.InternalError -> return@launch
+                else -> {}
+            }
+            val newCategoryId = getCategories().firstOrNull { it.name == name }?.id
+                ?: return@launch
+            val categoryIds = (getMangaCategoryIds(manga) + newCategoryId).distinct()
+            moveMangaToCategoriesAndAddToLibrary(manga, categoryIds)
+            rememberLastAddedCategories(categoryIds)
         }
     }
 

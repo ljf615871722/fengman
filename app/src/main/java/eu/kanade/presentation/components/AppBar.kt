@@ -3,14 +3,11 @@ package eu.kanade.presentation.components
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -260,13 +256,15 @@ fun AppBarActions(
             }
         }
 
-        // Fork V4.6.17：溢出菜单重新设计 — 20dp 圆角磨砂卡片（半透明面色）、
-        // 每项图标放进主色淡圆盘、dividerBefore 的项前加分隔线。
+        // Fork：溢出菜单改成视频里那种小浮层 — 实色卡片（不透底、不磨砂）、
+        // 每项就是图标 + 文字（去掉 V4.6.17 的主色圆盘）；开关动画是 M3
+        // 默认的从锚点缩放淡入，实色后弹出时不再透出底下内容。
+        // dividerBefore 的项前加分隔线。
         DropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
             shape = RoundedCornerShape(20.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             overflowActions.forEach { action ->
                 if (action.dividerBefore) {
@@ -279,22 +277,10 @@ fun AppBarActions(
                     },
                     leadingIcon = action.icon?.let { icon ->
                         {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                        CircleShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                            )
                         }
                     },
                     text = { Text(action.title, fontWeight = FontWeight.Normal) },

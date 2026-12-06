@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,10 +17,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import mihon.icons.materialsymbols.MaterialSymbols
-import mihon.icons.materialsymbols.rounded.CollectionsBookmark
+import eu.kanade.tachiyomi.R
 
 /**
  * 枫漫品牌头：渐变圆标 + 「枫漫 FENGMAN」品牌行 + 一句 slogan，
@@ -45,19 +48,32 @@ fun LogoHeader(
             .padding(top = 24.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Fork: 圆标换成 v3 折角 F（开屏同款矢量），深浅两套底色都适配。
+        // F 本身是米白，只在深底上才看得清：浅色用品牌近黑 #14131A（和启动图标一致），
+        // 深色用 surfaceVariant；再描一圈 outlineVariant，免得深色下圆盘融进背景。
+        // 深浅按当前配色的 background 亮度判断，跟 App 的主题设置走，不跟系统。
+        val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
         Box(
             modifier = Modifier
                 .padding(iconPadding)
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface),
+                .background(
+                    if (isLight) {
+                        Color(0xFF14131A)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                )
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = MaterialSymbols.Rounded.CollectionsBookmark,
+                painter = painterResource(R.drawable.ic_fengman_splash),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(36.dp),
+                // 不传 tint，保留矢量自带的米白 F + 紫蓝折角。
+                tint = Color.Unspecified,
+                modifier = Modifier.size(56.dp),
             )
         }
         Text(

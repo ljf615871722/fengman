@@ -13,7 +13,6 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.extension.interactor.GetExtensionsByType
 import eu.kanade.domain.source.service.SourcePreferences
-import mihon.domain.extension.interactor.AddExtensionStore
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
@@ -49,26 +48,10 @@ class ExtensionsViewModel(
     basePreferences: BasePreferences,
     private val extensionManager: ExtensionManager,
     private val getExtensions: GetExtensionsByType,
-    private val addExtensionStore: AddExtensionStore,
     private val context: Context,
 ) : ViewModel() {
 
     private val currentDownloads = MutableStateFlow<Map<String, InstallStep>>(hashMapOf())
-
-    // Fork (personal use): Quick setup for Boss's E-Hentai ("绅士漫画") source.
-    // One tap refreshes the store index and installs the E-Hentai extension
-    // sequentially through the existing installer — no per-extension tapping,
-    // no parallel installs (upstream notes parallel installs cancel each
-    // other). The signature-trust gate is untouched: an untrusted extension
-    // still has to be trusted by hand before it loads.
-    // NOTE: no store URL is hard-coded here. Mihon ships with no built-in
-    // extension store, and the E-Hentai extension lives in a third-party
-    // repo, so its URL cannot be guessed — Quick setup installs from the
-    // stores Boss already added. If none of them lists E-Hentai, the state
-    // becomes NeedsStore and Boss pastes his repo URL once (see
-    // addQuickSetupStore), after which setup retries.
-    private val _quickSetupState = MutableStateFlow<QuickSetupState>(QuickSetupState.Idle)
-    val quickSetupState: StateFlow<QuickSetupState> = _quickSetupState
 
     // Public so BrowseTab's search bar can observe it without subscribing to the whole state.
     val searchQuery: StateFlow<String?>
@@ -243,109 +226,6 @@ class ExtensionsViewModel(
 
     fun trustExtension(extension: Extension.NotLoaded) {
         extensionManager.trust(extension)
-    }
-
-    /**
-     * Fork: Quick setup — install the E-Hentai source extension in one tap.
-     * Installs are sequential (see the note on [_quickSetupState]); a failure
-     * on one extension is recorded and the rest still run.
-     */
-    fun runQuickSetup() {
-        viewModelScope.launch(Dispatchers.IO) {
-            _quickSetupState.update { QuickSetupState.Refreshing }
-            extensionManager.findAvailableExtensions()
-
-            // Loaded extensions expose their sources; not-loaded ones do not,
-            // so those are matched by extension name instead.
-            val alreadyInstalled = extensionManager.getLoadedExtensions()
-                .filter { extension ->
-                    extension.sources.any { isEroticaHentaiSource(it.name, (it as? HttpSource)?.baseUrl.orEmpty()) }
-                }
-                .map { it.name } +
-                extensionManager.getNotLoadedExtensions()
-                    .filter { it.name.contains("E-Hentai", ignoreCase = true) || it.name.contains("ExHentai", ignoreCase = true) }
-                    .map { it.name }
-            if (alreadyInstalled.isNotEmpty()) {
-                _quickSetupState.update {
-                    QuickSetupState.Done(
-                        installed = alreadyInstalled.map { "$it (already installed)" },
-                        failed = emptyList(),
-                    )
-                }
-                return@launch
-            }
-
-            val candidates = extensionManager.availableExtensionsFlow.value
-                .filter { extension ->
-                    extension.sources.any { isEroticaHentaiSource(it.name, it.baseUrl) }
-                }
-            if (candidates.isEmpty()) {
-                _quickSetupState.update { QuickSetupState.NeedsStore() }
-                return@launch
-            }
-
-            val installed = mutableListOf<String>()
-            val failed = mutableListOf<String>()
-            candidates.forEachIndexed { index, extension ->
-                _quickSetupState.update {
-                    QuickSetupState.Installing(
-                        currentName = extension.name,
-                        done = index,
-                        total = candidates.size,
-                    )
-                }
-                try {
-                    extensionManager.installExtension(extension)
-                        .takeWhile { it != InstallStep.Installed }
-                        .collect()
-                    installed += extension.name
-                } catch (e: Exception) {
-                    failed += "${extension.name}: ${e.message.orEmpty()}"
-                }
-            }
-            _quickSetupState.update { QuickSetupState.Done(installed, failed) }
-        }
-    }
-
-    /**
-     * Fork: add an extension store (repo URL) from Quick setup, then retry the
-     * install. The URL is pasted by Boss once — it is not guessed or bundled.
-     */
-    fun addQuickSetupStore(indexUrl: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val result = addExtensionStore(indexUrl.trim())
-            if (result.isFailure) {
-                _quickSetupState.update {
-                    QuickSetupState.NeedsStore(
-                        error = result.exceptionOrNull()?.message,
-                    )
-                }
-                return@launch
-            }
-            runQuickSetup()
-        }
-    }
-
-    fun dismissQuickSetup() {
-        _quickSetupState.update { QuickSetupState.Idle }
-    }
-
-    /** Matches the E-Hentai / ExHentai source by its listed name or base URL. */
-    private fun isEroticaHentaiSource(name: String, baseUrl: String): Boolean {
-        return name.contains("E-Hentai", ignoreCase = true) ||
-            name.contains("ExHentai", ignoreCase = true) ||
-            baseUrl.contains("e-hentai.org", ignoreCase = true) ||
-            baseUrl.contains("exhentai.org", ignoreCase = true)
-    }
-
-    sealed interface QuickSetupState {
-        data object Idle : QuickSetupState
-        data object Refreshing : QuickSetupState
-        data class Installing(val currentName: String, val done: Int, val total: Int) : QuickSetupState
-        data class Done(val installed: List<String>, val failed: List<String>) : QuickSetupState
-
-        /** No added store lists the E-Hentai extension — Boss must add its repo first. */
-        data class NeedsStore(val error: String? = null) : QuickSetupState
     }
 
     @Immutable

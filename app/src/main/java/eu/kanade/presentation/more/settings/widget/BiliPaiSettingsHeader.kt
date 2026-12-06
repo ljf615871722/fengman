@@ -44,9 +44,13 @@ fun BiliPaiSettingsHeader(
     searchPlaceholder: String,
     modifier: Modifier = Modifier,
 ) {
+    // Fork: 顶栏整块铺实色（surfaceContainerLow），和 V4.1 的 AppBar 同款。
+    // 之前头部完全透明，列表上滑时会从标题和搜索框后面透出来，
+    // 看着像搜索框和菜单重叠。实色盖住后滑上去的内容就看不见了。
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
             .padding(top = 16.dp, bottom = 8.dp),

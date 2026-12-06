@@ -1,10 +1,7 @@
 package eu.kanade.tachiyomi.ui.browse.extension
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,9 +34,6 @@ fun extensionsTab(
 
     val updatesCount by extensionsViewModel.updatesCount.collectAsStateWithLifecycle()
     var privateExtensionToUninstall by remember { mutableStateOf<Extension.Installed?>(null) }
-    // Fork: Quick setup dialog state.
-    val quickSetupState by extensionsViewModel.quickSetupState.collectAsStateWithLifecycle()
-    var quickSetupStoreUrl by remember { mutableStateOf("") }
 
     return TabContent(
         titleRes = MR.strings.label_extensions,
@@ -53,12 +47,6 @@ fun extensionsTab(
             AppBar.OverflowAction(
                 title = stringResource(MR.strings.extensionStores),
                 onClick = { navigator.push(ExtensionStoresScreen()) },
-            ),
-            // Fork: one-tap install of the E-Hentai source extension.
-            // V2: label in Chinese, as Boss asked (was "Quick setup" in V1).
-            AppBar.OverflowAction(
-                title = "一键安装",
-                onClick = { extensionsViewModel.runQuickSetup() },
             ),
         ),
         content = { contentPadding, _ ->
@@ -117,92 +105,7 @@ fun extensionsTab(
                 )
             }
 
-            // Fork: Quick setup progress / result dialog.
-            when (val quickSetup = quickSetupState) {
-                is ExtensionsViewModel.QuickSetupState.Idle -> {}
-                else -> {
-                    QuickSetupDialog(
-                        state = quickSetup,
-                        storeUrl = quickSetupStoreUrl,
-                        onStoreUrlChange = { quickSetupStoreUrl = it },
-                        onAddStore = {
-                            extensionsViewModel.addQuickSetupStore(quickSetupStoreUrl)
-                        },
-                        onDismissRequest = { extensionsViewModel.dismissQuickSetup() },
-                    )
-                }
-            }
         },
-    )
-}
-
-@Composable
-private fun QuickSetupDialog(
-    state: ExtensionsViewModel.QuickSetupState,
-    storeUrl: String,
-    onStoreUrlChange: (String) -> Unit,
-    onAddStore: () -> Unit,
-    onDismissRequest: () -> Unit,
-) {
-    // V2: all dialog text in Chinese, as Boss asked (was English in V1).
-    // Plain-text labels on purpose — this fork adds no new i18n strings.
-    val (title, body) = when (state) {
-        is ExtensionsViewModel.QuickSetupState.Refreshing ->
-            "一键安装" to "正在刷新扩展商店…"
-        is ExtensionsViewModel.QuickSetupState.Installing ->
-            "一键安装" to "正在安装 ${state.currentName}（第 ${state.done + 1} 个，共 ${state.total} 个）…"
-        is ExtensionsViewModel.QuickSetupState.Done -> {
-            val installed = state.installed.joinToString("\n").ifEmpty { "没有安装任何扩展。" }
-            val failed = state.failed.joinToString("\n").takeIf { it.isNotEmpty() }
-                ?.let { "\n\n安装失败：\n$it" }.orEmpty()
-            "一键安装完成" to "$installed$failed"
-        }
-        is ExtensionsViewModel.QuickSetupState.NeedsStore -> {
-            val error = state.error?.let { "\n\n添加商店失败：$it" }.orEmpty()
-            "一键安装" to
-                "已添加的扩展商店里没有 E-Hentai 扩展。" +
-                "请在下面粘贴一次你的 E-Hentai 扩展仓库地址" +
-                "（就是你在扩展商店里用的那个 repo.json / index 地址），" +
-                "然后安装会重试。$error"
-        }
-        is ExtensionsViewModel.QuickSetupState.Idle -> "" to ""
-    }
-    AlertDialog(
-        title = { Text(text = title) },
-        text = {
-            Column {
-                Text(text = body)
-                if (state is ExtensionsViewModel.QuickSetupState.NeedsStore) {
-                    OutlinedTextField(
-                        modifier = Modifier.fillMaxWidth(),
-                        value = storeUrl,
-                        onValueChange = onStoreUrlChange,
-                        label = { Text(text = "扩展仓库地址") },
-                        singleLine = true,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            if (state is ExtensionsViewModel.QuickSetupState.NeedsStore) {
-                TextButton(
-                    enabled = storeUrl.isNotBlank(),
-                    onClick = onAddStore,
-                ) {
-                    Text(text = "添加商店并重试")
-                }
-            } else {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(MR.strings.action_ok))
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_cancel))
-            }
-        },
-        onDismissRequest = onDismissRequest,
     )
 }
 

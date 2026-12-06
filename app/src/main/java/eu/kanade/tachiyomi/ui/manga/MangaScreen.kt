@@ -324,6 +324,12 @@ class MangaScreen(
                     initialSelection = dialog.initialSelection,
                     onDismissRequest = onDismissRequest,
                     onEditCategories = { navigator.push(CategoryScreen()) },
+                    // Fork: 非跳转模式下右上角 + 直接新建分组；跳转模式只选已有分组，不新建。
+                    onCreateCategory = if (dialog.jumpOnly) {
+                        null
+                    } else {
+                        { name -> viewModel.createCategoryAndAssign(dialog.manga, name) }
+                    },
                     // V4.3: 跳转模式下确认后只切到目标分类，不修改书的分类归属
                     // V4.6.22: 先 pop 详情页再发事件，理由同 onJumpToCategory。
                     onConfirm = { include, _ ->
