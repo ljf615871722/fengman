@@ -170,7 +170,7 @@ class LibraryViewModel(
     private val tagReturnManga = MutableStateFlow<TagReturnManga?>(null)
 
     /** 从详情页标签跳进来时记下的来处书：id + 标题（标题只用来显示“返回《xxx》”）。 */
-    private data class TagReturnManga(val mangaId: Long, val title: String)
+    private data class TagReturnManga(val mangaId: Long, val title: String, val sourceId: Long? = null)
 
     private val selection = MutableStateFlow(emptySet</* Manga */ Long>())
 
@@ -383,6 +383,7 @@ class LibraryViewModel(
             pendingTagGroupJump = pendingTagJump,
             tagReturnMangaId = tagReturnManga?.mangaId,
             tagReturnMangaTitle = tagReturnManga?.title,
+            tagReturnMangaSourceId = tagReturnManga?.sourceId,
             selection = selection,
             hasActiveFilters = hasActiveFilters,
             showCategoryTabs = display.showCategoryTabs,
@@ -1335,13 +1336,13 @@ class LibraryViewModel(
      * 再点同一标签可重新进入；点其它标签替换过滤条件。
      * V4.6.19：同时记下待跳的分组名（UI 滚到对应分组后清掉）与来处漫画（返回按钮用）。
      */
-    fun jumpToTagGroup(tag: String?, mangaId: Long? = null, mangaTitle: String? = null) {
+    fun jumpToTagGroup(tag: String?, mangaId: Long? = null, mangaTitle: String? = null, sourceId: Long? = null) {
         if (tag.isNullOrBlank()) return
         searchQuery.update { null }
         tagFilter.update { tag.trim() }
         pendingTagJump.update { tag.trim() }
         tagReturnManga.update {
-            if (mangaId != null && !mangaTitle.isNullOrBlank()) TagReturnManga(mangaId, mangaTitle) else null
+            if (mangaId != null && !mangaTitle.isNullOrBlank()) TagReturnManga(mangaId, mangaTitle, sourceId) else null
         }
         // 过滤后可能落在任意分类，重置到第一个分类避免停在前一次的空分类页。
         activeCategoryIndex.update { 0 }
@@ -1541,6 +1542,7 @@ class LibraryViewModel(
         val pendingTagGroupJump: String? = null,
         val tagReturnMangaId: Long? = null,
         val tagReturnMangaTitle: String? = null,
+        val tagReturnMangaSourceId: Long? = null,
         val selection: Set</* Manga */ Long> = setOf(),
         val hasActiveFilters: Boolean = false,
         val showCategoryTabs: Boolean = false,

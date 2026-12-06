@@ -71,6 +71,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.BottomBarReservePadding
+import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
@@ -105,6 +106,9 @@ data class TagGroupJump(
     val tag: String,
     val mangaId: Long? = null,
     val mangaTitle: String? = null,
+    // V4.6.27：来处图源 id——“返回《xxx》”要把图源列表页也恢复回来，
+    // 否则详情页的上一级是书架，再点返回到不了图源。
+    val sourceId: Long? = null,
 )
 
 data object LibraryTab : Tab {
@@ -139,10 +143,17 @@ data object LibraryTab : Tab {
 
         // V4.6.22: 回到详情页的书——顶部置顶条、空态按钮、系统返回共用同一份逻辑；
         // 没来处漫画时只清筛选。
+        // V4.6.27：只推详情页不够——“搜索书架”那步把图源列表页也弹掉了，详情页的
+        // 上一级会变成书架，再点返回到不了图源。有来处图源时先把图源列表页推回来，
+        // 栈恢复成 [书架 → 图源列表 → 详情]，返回才一路对得上。
         val onReturnToManga = {
             val mangaId = state.tagReturnMangaId
+            val sourceId = state.tagReturnMangaSourceId
             viewModel.clearTagGroupJump()
             if (mangaId != null) {
+                if (sourceId != null) {
+                    navigator.push(BrowseSourceScreen(sourceId, null))
+                }
                 navigator.push(MangaScreen(mangaId))
             }
         }
@@ -632,7 +643,7 @@ data object LibraryTab : Tab {
 
         LaunchedEffect(Unit) {
             launch { queryEvent.receiveAsFlow().collect(viewModel::search) }
-            launch { tagGroupEvent.receiveAsFlow().collectLatest { viewModel.jumpToTagGroup(it.tag, it.mangaId, it.mangaTitle) } }
+            launch { tagGroupEvent.receiveAsFlow().collectLatest { viewModel.jumpToTagGroup(it.tag, it.mangaId, it.mangaTitle, it.sourceId) } }
             launch { categoryEvent.receiveAsFlow().collectLatest { viewModel.openCategory(it) } }
             launch { requestSettingsSheetEvent.receiveAsFlow().collectLatest { viewModel.showSettingsDialog() } }
         }
@@ -647,8 +658,8 @@ data object LibraryTab : Tab {
     // J2K 同款：独立的标签跳分组通道（切 TAG 维度并定位标签组）。
     // V4.6.19：带上从哪本漫画来，书架顶部才能显示“返回《xxx》”。
     private val tagGroupEvent = Channel<TagGroupJump>(Channel.CONFLATED)
-    suspend fun jumpToTagGroup(tag: String, mangaId: Long? = null, mangaTitle: String? = null) =
-        tagGroupEvent.send(TagGroupJump(tag, mangaId, mangaTitle))
+    suspend fun jumpToTagGroup(tag: String, mangaId: Long? = null, mangaTitle: String? = null, sourceId: Long? = null) =
+        tagGroupEvent.send(TagGroupJump(tag, mangaId, mangaTitle, sourceId))
 
     // V4.3: 从漫画详情长按"在书架"按钮跳到某分类
     // 与 openCategoryEvent 同为两级串联，第二级也改 CONFLATED，避免 send 挂起。

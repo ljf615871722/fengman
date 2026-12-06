@@ -335,7 +335,7 @@ object HomeScreen : Screen() {
                     // J2K 同款：切到书架并跳到「标签」分组视图定位该标签组
                     libraryTagGroupEvent.receiveAsFlow().collectLatest {
                         goToLibraryTab()
-                        LibraryTab.jumpToTagGroup(it.tag, it.mangaId, it.mangaTitle)
+                        LibraryTab.jumpToTagGroup(it.tag, it.mangaId, it.mangaTitle, it.sourceId)
                     }
                 }
                 launch {
@@ -939,8 +939,9 @@ object HomeScreen : Screen() {
 
     // J2K 同款：跳到书架「标签」分组视图并定位该标签组
     // V4.6.19：带上从哪本漫画来（可空），书架顶部显示“返回《xxx》”。
-    suspend fun jumpToTagGroup(tag: String, mangaId: Long? = null, mangaTitle: String? = null) {
-        libraryTagGroupEvent.send(TagGroupJump(tag, mangaId, mangaTitle))
+    // V4.6.27：再带上图源 id（可空），“返回《xxx》”要把图源列表页也推回来。
+    suspend fun jumpToTagGroup(tag: String, mangaId: Long? = null, mangaTitle: String? = null, sourceId: Long? = null) {
+        libraryTagGroupEvent.send(TagGroupJump(tag, mangaId, mangaTitle, sourceId))
     }
 
     // V4.3: 跳到书架的指定分类

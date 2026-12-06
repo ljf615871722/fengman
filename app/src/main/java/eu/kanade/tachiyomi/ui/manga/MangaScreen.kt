@@ -186,7 +186,9 @@ class MangaScreen(
                         navigator.pop()
                     }
                     // V4.6.19：带上这本书的 id + 标题，书架顶部显示“返回《xxx》”。
-                    HomeScreen.jumpToTagGroup(tag, mangaId = viewModel.manga?.id, mangaTitle = viewModel.manga?.title)
+                    // V4.6.27：再带上图源 id——“返回《xxx》”要把图源列表页也推回来，
+                    // 否则详情页的上一级是书架，再点返回到不了图源。
+                    HomeScreen.jumpToTagGroup(tag, mangaId = viewModel.manga?.id, mangaTitle = viewModel.manga?.title, sourceId = viewModel.source?.id)
                 }
             },
             // V4.4: 长按标签走全局搜索；同样先 pop 再 push，避免详情页盖在 HomeScreen 上时 channel 发送挂起
@@ -206,7 +208,14 @@ class MangaScreen(
                     scope.launch {
                         val target = viewModel.jumpToMangaCategory()
                         if (target != null) {
+                            // V4.6.27：从图源进详情时下面还有一层图源列表页，只弹一次
+                            // 事件发不出去（收集器只在书架在栈顶时运行），跳分类会拖到
+                            // 再按一次返回才触发；是图源页就再弹一次（同“搜索书架”）。
+                            val previous = navigator.items.getOrNull(navigator.size - 2)
                             navigator.pop()
+                            if (previous is BrowseSourceScreen) {
+                                navigator.pop()
+                            }
                             HomeScreen.openCategory(target)
                         }
                     }
@@ -229,7 +238,13 @@ class MangaScreen(
                                 )
                             }
                             matches.size == 1 -> {
+                                // V4.6.27：同上，图源进详情时下面一层图源列表页也要弹掉，
+                                // 否则跳分类的事件发不出去。
+                                val previous = navigator.items.getOrNull(navigator.size - 2)
                                 navigator.pop()
+                                if (previous is BrowseSourceScreen) {
+                                    navigator.pop()
+                                }
                                 HomeScreen.openCategory(matches.first().id)
                             }
                             else -> authorCategoryCandidates = matches
@@ -274,7 +289,13 @@ class MangaScreen(
             showRelated = true,
             onRelatedClick = { related ->
                 scope.launch {
+                    // V4.6.27：同上，图源进详情时下面一层图源列表页也要弹掉，
+                    // 否则搜书架的事件发不出去。
+                    val previous = navigator.items.getOrNull(navigator.size - 2)
                     navigator.pop()
+                    if (previous is BrowseSourceScreen) {
+                        navigator.pop()
+                    }
                     HomeScreen.search(related.title)
                 }
             },
@@ -309,7 +330,13 @@ class MangaScreen(
                         if (dialog.jumpOnly) {
                             val target = include.firstOrNull()
                             scope.launch {
+                                // V4.6.27：同上，图源进详情时下面一层图源列表页也要弹掉，
+                                // 否则跳分类的事件发不出去。
+                                val previous = navigator.items.getOrNull(navigator.size - 2)
                                 navigator.pop()
+                                if (previous is BrowseSourceScreen) {
+                                    navigator.pop()
+                                }
                                 HomeScreen.openCategory(target ?: 0)
                             }
                         } else {
@@ -438,7 +465,13 @@ class MangaScreen(
                                     .clickable {
                                         authorCategoryCandidates = null
                                         scope.launch {
+                                            // V4.6.27：同上，图源进详情时下面一层图源列表页也要弹掉，
+                                            // 否则跳分类的事件发不出去。
+                                            val previous = navigator.items.getOrNull(navigator.size - 2)
                                             navigator.pop()
+                                            if (previous is BrowseSourceScreen) {
+                                                navigator.pop()
+                                            }
                                             HomeScreen.openCategory(category.id)
                                         }
                                     }

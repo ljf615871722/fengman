@@ -2,7 +2,7 @@ package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.manga.components.MangaCover
@@ -375,11 +374,14 @@ private fun CategoryPickerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            // 点按走 clickable，长按走 detectTapGestures（同款写法见 MangaInfoHeader 的 TagsChip）。
-            .pointerInput(Unit) {
-                detectTapGestures(onLongPress = { onLongClick() })
-            }
+            // 点按 + 长按必须走同一个手势检测器：之前是 clickable 外面再套一个
+            // pointerInput(detectTapGestures)，外层先把按下事件消费掉，里面的
+            // clickable 收不到完整的一按一起，点按没反应（长按走外层所以正常）。
+            // combinedClickable 是官方给点按+长按同存的做法。
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
