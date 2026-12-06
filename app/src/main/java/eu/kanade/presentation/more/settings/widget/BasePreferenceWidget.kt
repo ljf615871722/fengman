@@ -47,6 +47,7 @@ internal fun BasePreferenceWidget(
     icon: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     widget: @Composable (() -> Unit)? = null,
+    showChevron: Boolean = true,
 ) {
     val highlighted = LocalPreferenceHighlighted.current
     val minHeight = LocalPreferenceMinHeight.current
@@ -86,7 +87,7 @@ internal fun BasePreferenceWidget(
                 modifier = Modifier.padding(end = PrefsHorizontalPadding),
                 content = { widget() },
             )
-        } else if (onClick != null) {
+        } else if (onClick != null && showChevron) {
             // Fork V4: BiliPai-style trailing chevron on navigable rows
             // (14dp, secondary colour at 55%). Only shown when there is no
             // trailing widget, so switch/slider rows stay unaffected.

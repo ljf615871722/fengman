@@ -28,6 +28,7 @@ fun TextPreferenceWidget(
     iconTint: Color = MaterialTheme.colorScheme.primary,
     widget: @Composable (() -> Unit)? = null,
     onPreferenceClick: (() -> Unit)? = null,
+    showChevron: Boolean = true,
 ) {
     BasePreferenceWidget(
         modifier = modifier,
@@ -61,6 +62,7 @@ fun TextPreferenceWidget(
             null
         },
         onClick = onPreferenceClick,
+        showChevron = showChevron,
         widget = widget,
     )
 }
