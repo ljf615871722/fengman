@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/ljf615871722/mihon-fork/releases">
+<a href="https://github.com/ljf615871722/fengman/releases">
     <img src="./.github/assets/logo.png" alt="枫漫 logo" title="枫漫 logo" width="80"/>
 </a>
 
@@ -11,7 +11,7 @@
 基于 Mihon v0.21.3 的个人 fork，仅供自用。
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-0877d2)](./LICENSE)
-[![Release](https://img.shields.io/github/v/release/ljf615871722/mihon-fork?label=Release)](https://github.com/ljf615871722/mihon-fork/releases)
+[![Release](https://img.shields.io/github/v/release/ljf615871722/fengman?label=Release)](https://github.com/ljf615871722/fengman/releases)
 
 </div>
 
@@ -21,7 +21,7 @@
 
 ## 下载安装
 
-- 去 [Releases](https://github.com/ljf615871722/mihon-fork/releases) 下载最新版的 APK，例如 `fengman-v4.6.2-arm64-v8a.apk`。
+- 去 [Releases](https://github.com/ljf615871722/fengman/releases) 下载最新版的 APK，例如 `fengman-v4.6.2-arm64-v8a.apk`。
 - 仅支持 arm64-v8a，需要 Android 8.0 或更高。
 - 各版本使用同一固定签名，可直接覆盖安装，不用卸载重装。
 

@@ -41,13 +41,14 @@ class AppUpdateChecker(
  * 原值（fengman-v44-full 的 AppUpdateChecker.kt:39-45）：
  *   nightly -> "mihonapp/mihon-preview"
  *   stable  -> "mihonapp/mihon"
- * 现统一指向 ljf615871722/mihon-fork，nightly 与 stable 两个分支都改。
+ * 2026-12-03 仓库由 ljf615871722/mihon-fork 改名 ljf615871722/fengman，
+ * 更新源同步改名；nightly 与 stable 两个分支都改。
  */
 val GITHUB_REPO: String by lazy {
     if (isNightlyBuildType) {
-        "ljf615871722/mihon-fork"
+        "ljf615871722/fengman"
     } else {
-        "ljf615871722/mihon-fork"
+        "ljf615871722/fengman"
     }
 }
 
