@@ -2,11 +2,14 @@ package eu.kanade.tachiyomi.ui.reader.setting
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.VerticalPagerViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewerContinuous
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import mihon.icons.custommaterialsymbols.CustomMaterialSymbols
 import mihon.icons.custommaterialsymbols.rounded.ReaderLeftToRight
@@ -17,6 +20,8 @@ import mihon.icons.custommaterialsymbols.rounded.ReaderVertical
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.MobileGear
 import tachiyomi.i18n.MR
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 enum class ReadingMode(
     val stringRes: StringResource,
@@ -74,6 +79,16 @@ enum class ReadingMode(
         }
 
         fun toViewer(preference: Int?, activity: ReaderActivity): Viewer {
+            if (Injekt.get<BasePreferences>().highQualityRenderer.get()) {
+                return when (fromPreference(preference)) {
+                    LEFT_TO_RIGHT -> WebGpuViewer(activity, isReversed = false, isVertical = false)
+                    RIGHT_TO_LEFT -> WebGpuViewer(activity, isReversed = true, isVertical = false)
+                    VERTICAL -> WebGpuViewer(activity, isReversed = false, isVertical = true)
+                    WEBTOON -> WebGpuViewerContinuous(activity, useGap = false)
+                    CONTINUOUS_VERTICAL -> WebGpuViewerContinuous(activity, useGap = true)
+                    DEFAULT -> throw IllegalStateException("Preference value must be resolved: $preference")
+                }
+            }
             return when (fromPreference(preference)) {
                 LEFT_TO_RIGHT -> L2RPagerViewer(activity)
                 RIGHT_TO_LEFT -> R2LPagerViewer(activity)
