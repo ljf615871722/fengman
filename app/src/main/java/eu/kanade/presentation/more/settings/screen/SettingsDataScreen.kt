@@ -287,7 +287,7 @@ object SettingsDataScreen : SearchableSettings {
         val chapterCache = remember { context.appGraph.chapterCache }
         var cacheReadableSizeSema by remember { mutableIntStateOf(0) }
         val cacheReadableSize by produceState("", cacheReadableSizeSema) {
-            value = withContext(Dispatchers.IO) { chapterCache.readableSize }
+            value = withContext(Dispatchers.IO) { chapterCache.readableSize() }
         }
 
         return Preference.PreferenceGroup(

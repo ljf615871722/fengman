@@ -202,6 +202,11 @@ class ReaderViewModel(
     private var loader: ChapterLoader? = null
 
     /**
+     * The chapter being read, used to tell its loader when another chapter takes the bandwidth.
+     */
+    private var activeChapter: ReaderChapter? = null
+
+    /**
      * The time the chapter was started reading
      */
     private var chapterReadStartTime: Instant? = null
@@ -370,6 +375,7 @@ class ReaderViewModel(
                     chapterCache,
                     appScope,
                     ::canLoadAhead,
+                    { it === activeChapter },
                     manga,
                     source,
                 )
@@ -604,6 +610,8 @@ class ReaderViewModel(
 
         val selectedChapter = page.chapter
         val pages = selectedChapter.pages ?: return
+        activeChapter = selectedChapter
+        selectedChapter.pageLoader?.onPageSelected(page)
 
         // Save last page read and mark as read if needed
         updateChapterProgress(selectedChapter, page)
