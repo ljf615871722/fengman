@@ -333,7 +333,18 @@ private fun GridItemSelectable(
             .clip(RoundedCornerShape(28.dp))
             // Fork V4.6.20：卡片加 surface 底色。之前卡片是透明的，阴影的灰色会从标题区
             // 这种透明地方透出来，标题那条就显得像贴了个白块；有了底色整张卡片一个颜色。
-            .background(MaterialTheme.colorScheme.surface)
+            // Fork V4.7：磨砂卡片 — 表面改半透明（0.85）+ 顶部高光（白 @ 0.10 向下淡出）。
+            // 不用 Haze：卡片随内容滚动，每张卡跑模糊会成倍增加采样成本，把 V3.7 修好
+            // 的滚动卡顿带回来（BiliPai 同款做法，GlassBlur.kt 的注释也这么说）。
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.10f),
+                        0.35f to Color.Transparent,
+                    ),
+                )
+            }
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
             .combinedClickable(
                 interactionSource = interactionSource,

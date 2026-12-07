@@ -97,6 +97,9 @@ object SettingsMainScreen : Screen() {
                         navigateUp = backPress::invoke,
                         onSearchClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
                         searchPlaceholder = stringResource(MR.strings.action_search),
+                        // Fork V4.7: the list below is the Haze blur source,
+                        // so the header goes glass on phones too.
+                        hazeState = glassHazeState,
                     )
                 } else {
                     AppBar(

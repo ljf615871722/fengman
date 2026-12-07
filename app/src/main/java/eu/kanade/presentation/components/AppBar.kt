@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
+import eu.kanade.tachiyomi.ui.home.LocalGlassHazeState
+import eu.kanade.tachiyomi.ui.home.glassTopBar
 import kotlinx.coroutines.flow.drop
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
@@ -142,10 +144,23 @@ fun AppBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
     hazeState: HazeState? = null,
 ) {
-    // 枫漫 V4.1：顶栏统一实色（surfaceContainerLow），去掉 V3.9 的 Haze 模糊。
-    // hazeState 参数保留以兼容全部调用方（28 处），但不再参与绘制。
+    // Fork V4.7: glass top bar. The state may come from the hazeState parameter
+    // or from LocalGlassHazeState (provided by HomeScreen for the 4 home tabs).
+    // With a state the bar blurs content scrolling underneath it using the full
+    // glassTopBar recipe (24dp frosted blur + surface tint + readability scrim,
+    // fallbackColorEffect covers the V4.1 "content showing through" concern);
+    // without one it keeps the V4.1 opaque surfaceContainerLow bar. The overflow
+    // menu stays opaque (V4.6.20 decision, untouched).
+    val effectiveHazeState = hazeState ?: LocalGlassHazeState.current
+    val surfaceColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceContainerLow
     Column(
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = modifier.then(
+            if (effectiveHazeState != null) {
+                Modifier.glassTopBar(effectiveHazeState, tint = surfaceColor)
+            } else {
+                Modifier.background(surfaceColor)
+            },
+        ),
     ) {
         TopAppBar(
             navigationIcon = {
@@ -166,9 +181,18 @@ fun AppBar(
             },
             title = titleContent,
             actions = actions,
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
+            colors = if (effectiveHazeState != null) {
+                // BiliPai AdaptiveChrome pattern: with a state, both container
+                // colors go transparent so the glass shows through.
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent,
+                )
+            } else {
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
+                )
+            },
             scrollBehavior = scrollBehavior,
         )
     }

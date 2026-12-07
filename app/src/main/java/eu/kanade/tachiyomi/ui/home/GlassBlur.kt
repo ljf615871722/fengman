@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
@@ -48,6 +50,15 @@ import dev.chrisbanes.haze.rememberHazeState
  */
 @Composable
 fun rememberGlassHazeState(): HazeState = rememberHazeState()
+
+/**
+ * Fork V4.7: CompositionLocal carrying the home HazeState down to top bars,
+ * so AppBar can blur content scrolling underneath it without every caller
+ * threading a HazeState through. Default null = opaque bar (V4.1 behavior).
+ * Same pattern as BiliPai v0.11.6's AdaptiveChrome.kt (LocalAdaptiveScaffoldHaze).
+ */
+val LocalGlassHazeState: ProvidableCompositionLocal<HazeState?> =
+    compositionLocalOf { null }
 
 /**
  * V3 frosted-glass blur (kept as fallback and for non-liquid surfaces).

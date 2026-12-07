@@ -278,7 +278,9 @@ object HomeScreen : Screen() {
                             TABS.fastForEach { NavigationSuiteItem(it, NavigationSuiteType.NavigationRail) }
                         },
                     ) {
-                        tabContent()
+                        CompositionLocalProvider(LocalGlassHazeState provides glassHazeState) {
+                            tabContent()
+                        }
                     }
                 } else {
                     // Fork (personal use, V3): no outer Scaffold here on
@@ -301,7 +303,9 @@ object HomeScreen : Screen() {
                                 .layerBackdrop(barBackdrop)
                                 .nestedScroll(bottomBarScrollConnection),
                         ) {
-                            tabContent()
+                            CompositionLocalProvider(LocalGlassHazeState provides glassHazeState) {
+                                tabContent()
+                            }
                         }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showBottomNav && !scrollHidesNav,
