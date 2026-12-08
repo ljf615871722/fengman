@@ -3,6 +3,7 @@ package eu.kanade.presentation.library.components
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +46,8 @@ fun GroupSortDialog(
     )
 
     AlertDialog(
+        // Fork V4.7 (4.6.34): frosted dialog — container 0.85 over the dim scrim.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         onDismissRequest = onDismiss,
         title = {
             Text(text = "${stringResource(MR.strings.action_sort)}：$label")

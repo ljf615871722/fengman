@@ -38,6 +38,8 @@ fun GroupFilterDialog(
     var downloadedOnly by remember { mutableStateOf(initial?.downloadedOnly == true) }
 
     AlertDialog(
+        // Fork V4.7 (4.6.34): frosted dialog — container 0.85 over the dim scrim.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         onDismissRequest = onDismiss,
         title = { Text(text = "组内筛选") },
         text = {

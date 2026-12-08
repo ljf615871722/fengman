@@ -66,6 +66,8 @@ fun CategoryCreateDialog(
     val nameAlreadyExists = remember(name) { categories.contains(name) }
 
     AlertDialog(
+        // Fork V4.7 (4.6.34): frosted dialog — container 0.85 over the dim scrim.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         onDismissRequest = onDismissRequest,
         confirmButton = {
             TextButton(
@@ -128,6 +130,8 @@ fun CategoryRenameDialog(
     val nameAlreadyExists = remember(name) { categories.contains(name) }
 
     AlertDialog(
+        // Fork V4.7 (4.6.34): frosted dialog — container 0.85 over the dim scrim.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         onDismissRequest = onDismissRequest,
         confirmButton = {
             TextButton(
@@ -183,6 +187,8 @@ fun CategoryDeleteDialog(
     category: String,
 ) {
     AlertDialog(
+        // Fork V4.7 (4.6.34): frosted dialog — container 0.85 over the dim scrim.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         onDismissRequest = onDismissRequest,
         confirmButton = {
             TextButton(onClick = {
@@ -220,6 +226,8 @@ fun ChangeCategoryDialog(
 ) {
     if (initialSelection.isEmpty()) {
         AlertDialog(
+            // Fork V4.7 (4.6.34): frosted dialog — container 0.85 over the dim scrim.
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
             onDismissRequest = onDismissRequest,
             confirmButton = {
                 tachiyomi.presentation.core.components.material.TextButton(
@@ -262,6 +270,8 @@ fun ChangeCategoryDialog(
         }
     }
     AlertDialog(
+        // Fork V4.7 (4.6.34): frosted dialog — container 0.85 over the dim scrim.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         onDismissRequest = onDismissRequest,
         confirmButton = {
             Row {

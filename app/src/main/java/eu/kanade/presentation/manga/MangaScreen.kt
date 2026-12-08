@@ -57,6 +57,7 @@ import androidx.compose.ui.util.fastMap
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.ImageRequest
+import dev.chrisbanes.haze.hazeSource
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
@@ -73,6 +74,7 @@ import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.presentation.theme.colorscheme.CoverColorExtractor
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
+import eu.kanade.tachiyomi.ui.home.rememberGlassHazeState
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaTranslationViewModel
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
@@ -378,6 +380,11 @@ private fun MangaScreenSmallImpl(
 ) {
     val chapterListState = rememberLazyListState()
 
+    // Fork V4.7 (4.6.34): detail page owns its HazeState (PreferenceScaffold
+    // pattern) — the chapter list below is the blur source, the toolbar above
+    // goes glass once it has faded in (see MangaToolbar).
+    val hazeState = rememberGlassHazeState()
+
     // V4.4 修复：hero 折叠只用透明度淡出，不再固定高度。
     // 固定 200.dp 会挤压长标题（封面 + 两行大标题 + 作者实际超过 200dp），
     // 导致标题贴边/被截。恢复原版自适应高度，滚动时该 item 本身会随列表移出屏幕。
@@ -437,6 +444,7 @@ private fun MangaScreenSmallImpl(
                 onInvertSelection = { onInvertSelection() },
                 titleAlphaProvider = { titleAlpha },
                 backgroundAlphaProvider = { backgroundAlpha },
+                hazeState = hazeState,
             )
         },
         bottomBar = {
@@ -494,7 +502,7 @@ private fun MangaScreenSmallImpl(
                 endContentPadding = contentPadding.calculateEndPadding(layoutDirection),
             ) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxHeight(),
+                    modifier = Modifier.fillMaxHeight().hazeSource(hazeState),
                     state = chapterListState,
                     contentPadding = PaddingValues(
                         start = contentPadding.calculateStartPadding(layoutDirection),
@@ -695,6 +703,10 @@ fun MangaScreenLargeImpl(
 
     val chapterListState = rememberLazyListState()
 
+    // Fork V4.7 (4.6.34): tablet detail page owns its HazeState too; the
+    // tablet toolbar is always opaque (backgroundAlpha 1f), so glass applies.
+    val hazeState = rememberGlassHazeState()
+
     BackHandler(enabled = isAnySelected) {
         onAllChapterSelected(false)
     }
@@ -719,6 +731,7 @@ fun MangaScreenLargeImpl(
                 onInvertSelection = { onInvertSelection() },
                 titleAlphaProvider = { 1f },
                 backgroundAlphaProvider = { 1f },
+                hazeState = hazeState,
             )
         },
         bottomBar = {
@@ -772,7 +785,7 @@ fun MangaScreenLargeImpl(
                 modifier = Modifier.padding(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     end = contentPadding.calculateEndPadding(layoutDirection),
-                ),
+                ).hazeSource(hazeState),
                 startContent = {
                     Column(
                         modifier = Modifier

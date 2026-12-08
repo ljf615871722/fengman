@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.tachiyomi.ui.home.frostedTopHighlight
 import eu.kanade.tachiyomi.ui.library.AliasLookupState
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.manga.model.MangaCover as MangaCoverData
@@ -107,9 +108,11 @@ fun CategoryPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.surfaceContainerLow,
+        // Fork V4.7 (4.6.34): frosted sheet — container 0.85 + top highlight
+        // on the content Column (inside the sheet, above its background).
+        containerColor = colors.surfaceContainerLow.copy(alpha = 0.85f),
     ) {
-        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+        Column(modifier = Modifier.padding(bottom = 16.dp).frostedTopHighlight()) {
             Text(
                 text = "选择分组",
                 style = MaterialTheme.typography.titleMedium,
@@ -194,6 +197,7 @@ fun CategoryPickerSheet(
         val isPinned = category.id in pinnedCategoryIds
         AlertDialog(
             onDismissRequest = { rowActionsCategory = null },
+            containerColor = colors.surfaceContainerHigh.copy(alpha = 0.85f),
             title = { Text(text = category.name) },
             text = {
                 Column {
@@ -241,6 +245,7 @@ fun CategoryPickerSheet(
         LaunchedEffect(category) { onResetAliasLookup?.invoke() }
         AlertDialog(
             onDismissRequest = { aliasEditCategory = null },
+            containerColor = colors.surfaceContainerHigh.copy(alpha = 0.85f),
             title = { Text(text = "设置中文备注") },
             text = {
                 Column {

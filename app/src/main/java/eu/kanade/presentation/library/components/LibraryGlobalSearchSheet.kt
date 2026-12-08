@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.home.frostedTopHighlight
 import eu.kanade.tachiyomi.ui.library.LibraryGlobalSearchViewModel
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Book
@@ -63,9 +64,11 @@ fun LibraryGlobalSearchSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.surfaceContainerLow,
+        // Fork V4.7 (4.6.34): frosted sheet — container 0.85 + top highlight
+        // on the content Column (inside the sheet, above its background).
+        containerColor = colors.surfaceContainerLow.copy(alpha = 0.85f),
     ) {
-        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+        Column(modifier = Modifier.padding(bottom = 16.dp).frostedTopHighlight()) {
             Text(
                 text = "全局搜索",
                 style = MaterialTheme.typography.titleMedium,

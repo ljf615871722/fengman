@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.home.frostedTopHighlight
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
@@ -56,7 +57,11 @@ fun GroupHeaderRow(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .background(colors.surfaceContainerLow)
+            // Fork V4.7 (4.6.34): frosted group header — surface 0.85 + top
+            // highlight, same hand-drawn recipe as the bookshelf cards. No Haze:
+            // headers are sticky and numerous; per-header blur would cost scrolling.
+            .background(colors.surfaceContainerLow.copy(alpha = 0.85f))
+            .frostedTopHighlight()
             .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
     ) {
         // 折叠箭头：44.dp 点击区。

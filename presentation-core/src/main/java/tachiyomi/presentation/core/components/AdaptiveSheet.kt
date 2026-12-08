@@ -34,6 +34,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -96,13 +99,28 @@ fun AdaptiveSheet(
                     .padding(vertical = 16.dp)
                     .then(modifier),
                 shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                 content = {
                     BackHandler(
                         enabled = enableImplicitDismiss && remember { derivedStateOf { alpha > 0f } }.value,
                         onBack = internalOnDismissRequest,
                     )
-                    content()
+                    // Fork V4.7 (4.6.34): frosted sheet — top highlight on a Box
+                    // inside the Surface (on the Surface's own modifier it would be
+                    // covered by its background color; SectionCard's note). Same
+                    // white @ 0.10 -> transparent recipe as the bookshelf cards.
+                    Box(
+                        modifier = Modifier.drawBehind {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.White.copy(alpha = 0.10f),
+                                    0.35f to Color.Transparent,
+                                ),
+                            )
+                        },
+                    ) {
+                        content()
+                    }
                 },
             )
 
@@ -181,13 +199,26 @@ fun AdaptiveSheet(
                     .navigationBarsPadding()
                     .statusBarsPadding(),
                 shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                 content = {
                     BackHandler(
                         enabled = enableImplicitDismiss && anchoredDraggableState.targetValue == 0,
                         onBack = internalOnDismissRequest,
                     )
-                    content()
+                    // Fork V4.7 (4.6.34): frosted sheet — top highlight on a Box
+                    // inside the Surface (see tablet branch note above).
+                    Box(
+                        modifier = Modifier.drawBehind {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.White.copy(alpha = 0.10f),
+                                    0.35f to Color.Transparent,
+                                ),
+                            )
+                        },
+                    ) {
+                        content()
+                    }
                 },
             )
 

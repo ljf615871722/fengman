@@ -278,8 +278,16 @@ object HomeScreen : Screen() {
                             TABS.fastForEach { NavigationSuiteItem(it, NavigationSuiteType.NavigationRail) }
                         },
                     ) {
-                        CompositionLocalProvider(LocalGlassHazeState provides glassHazeState) {
-                            tabContent()
+                        // Fork V4.7 (4.6.34): tablet content is a hazeSource too,
+                        // so the tablet top bar gets real blur, not just fallback tint.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hazeSource(glassHazeState),
+                        ) {
+                            CompositionLocalProvider(LocalGlassHazeState provides glassHazeState) {
+                                tabContent()
+                            }
                         }
                     }
                 } else {

@@ -220,3 +220,20 @@ fun Modifier.glassCard(
     tint = tint,
     blurRadius = 14.dp,
 )
+
+/**
+ * Fork V4.7 (4.6.34): hand-drawn frosted top highlight — white @ 0.10 fading
+ * to transparent at 35% height. Same recipe as the bookshelf cards
+ * (CommonMangaItem) and SectionCard, shared so every frosted surface uses
+ * one value. Draw it on an element INSIDE the surface (below content, above
+ * the surface background); on a Surface's own modifier it would be covered
+ * by the Surface's background color (SectionCard's note).
+ */
+fun Modifier.frostedTopHighlight(): Modifier = drawBehind {
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.10f),
+            0.35f to Color.Transparent,
+        ),
+    )
+}
