@@ -35,6 +35,14 @@ name: Build fork APK
 #   this just makes it visible and guarantees the cache is written).
 # - Job timeout raised to 120 min so a slow cold release build is not cut
 #   off by the default 6 h limit confusion -- it just documents the budget.
+#
+# 2026-12-08: NO actions/upload-artifact. GitHub Actions artifact storage
+# quota (500 MB free) was hit and its usage meter takes 6-12+ h to recalc
+# after deleting old artifacts, so 4.6.33 attempts 1-4 all compiled fine
+# but failed at upload. APKs now go straight to a DRAFT GitHub Release
+# (tag v<versionName>) via gh CLI, bypassing artifact storage entirely.
+# The draft is NOT published: Boss still says when to release, then the
+# draft is published (draft=false) with the same assets.
 
 on:
   push:
@@ -47,7 +55,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -84,21 +92,26 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --console=plain
 
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: mihon-fork-debug-apk-${{ github.sha }}
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
       # Step 2: release -- slow (R8 + ABI splits), but now the log shows
       # progress and the debug APK above is already safe.
       - name: Build release APK
         run: ./gradlew assembleRelease -Pdist=ci --console=plain
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: mihon-fork-apk-${{ github.sha }}
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
+      # Upload both APKs straight to a DRAFT Release (no Actions artifacts).
+      # Tag is v<versionName> from app/build.gradle.kts. Rebuilds overwrite
+      # the same assets (--clobber). Draft stays unpublished until Boss says so.
+      - name: Upload APKs to draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          TAG="v$VERSION"
+          echo "version=$VERSION tag=$TAG"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "枫漫 $VERSION" --notes "枫漫 $VERSION（构建产物直传，待发布）"
+          fi
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "fengman-$VERSION-arm64-v8a-debug.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "fengman-$VERSION-arm64-v8a.apk"
+          gh release upload "$TAG" "fengman-$VERSION-arm64-v8a-debug.apk" "fengman-$VERSION-arm64-v8a.apk" --clobber
+          echo "uploaded to draft release $TAG"
