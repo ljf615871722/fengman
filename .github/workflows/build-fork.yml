@@ -79,13 +79,18 @@ jobs:
           cache-read-only: false
 
       # Fixed signing: replace the runner's freshly generated debug keystore
-      # with our committed PKCS12 certificate so release APKs are signed
-      # identically on every run (required for in-place upgrades).
+      # with our PKCS12 certificate (stored as Actions secret
+      # SIGNING_KEYSTORE_BASE64, base64 of the .p12) so release APKs are
+      # signed identically on every run (required for in-place upgrades).
+      # The .p12 is NOT committed to the repo: the old one used the default
+      # debug password and would be public if the repo goes public.
       # app/build.gradle.kts uses debug.signingConfig for both debug and release.
       - name: Install fixed signing certificate
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
           mkdir -p ~/.android
-          cp .github/fengman-release.p12 ~/.android/debug.keystore
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
 
       # Step 1: debug first -- no R8/minify, so this is the fast compile
       # check and a usable fallback APK if the release step is slow/fails.
