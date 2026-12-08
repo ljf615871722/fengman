@@ -274,7 +274,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             diskCache(
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizePercent(context, 0.02)
+                    .maxSizePercent(0.02)
                     .maximumMaxSizeBytes(512L * 1024 * 1024)
                     .build(),
             )
