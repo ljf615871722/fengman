@@ -402,6 +402,7 @@ class ReaderViewModel(
                     chapterCache,
                     appScope,
                     ::canLoadAhead,
+                    readerPreferences.prefetchDistance::get,
                     { it === activeChapter },
                     manga,
                     source,

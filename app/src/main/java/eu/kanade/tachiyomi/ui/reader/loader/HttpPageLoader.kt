@@ -24,6 +24,12 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Loader used to load chapters from an online source.
+ *
+ * No Coil prefetch here on purpose: page bytes never go through Coil's disk cache — they are
+ * downloaded straight into [ChapterCache] files, which all three viewers read via `page.stream()`.
+ * Coil in the reader only decodes that already-downloaded stream (webtoon strips, GIFs) with its
+ * disk cache disabled, so an `enqueue` prefetch would download each page twice and help nothing.
+ * Ahead-download is this loader's rolling chunks instead (see [onPageSelected]).
  */
 internal class HttpPageLoader(
     private val chapter: ReaderChapter,
@@ -31,6 +37,7 @@ internal class HttpPageLoader(
     private val chapterCache: ChapterCache,
     private val appScope: CoroutineScope,
     private val canLoadAhead: () -> Boolean,
+    private val prefetchDistance: () -> Int,
     private val isBeingRead: () -> Boolean,
 ) : PageLoader() {
 
@@ -202,8 +209,9 @@ internal class HttpPageLoader(
         onNewChunks: (List<List<ReaderPage>>) -> Unit = {},
     ) {
         val items = this
-        // When loading ahead isn't allowed, only the pages around the one being read load
-        val window = if (canLoadAhead()) items.indices else (index - 1)..(index + LIMITED_PAGES_AHEAD)
+        // 章内预取只下到磁盘（chapterCache 文件），不解码；解码只在页被翻到时发生。
+        // Wi-Fi 下整章往前下；流量受限时往前下 prefetchDistance 页（默认 5）。
+        val window = if (canLoadAhead()) items.indices else (index - 1)..(index + prefetchDistance())
         val chunks = buildList {
             items.getOrNull(index)?.let(::add)
             // Next before previous, as reading goes forward
@@ -312,5 +320,3 @@ internal class HttpPageLoader(
         }
     }
 }
-
-private const val LIMITED_PAGES_AHEAD = 4

@@ -22,7 +22,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * A disk cache whose entries expire [ttl] after they're written, which is all that bounds its size.
+ * A disk cache with two bounds, used one at a time:
+ *
+ * - TTL mode ([ttl] set, [maxSizeBytes] null): entries expire [ttl] after they're written, which
+ *   is all that bounds its size. This is the upstream behaviour, kept verbatim for page lists.
+ * - LRU mode ([ttl] null, [maxSizeBytes] set): entries never expire; a read makes an entry the
+ *   most recently used, and the oldest entries are dropped once the total passes [maxSizeBytes].
+ *   This is the fork's addition for page images, whose URLs are stable: the bytes for a URL don't
+ *   change, so expiry only causes re-downloads, while a size cap bounds disk use.
  *
  * An entry is one file named after its key's hash. It's written to a temporary file and moved into place, so a
  * crash or a failed write leaves either the old entry or none, never a partial one.
@@ -35,8 +42,18 @@ import kotlin.time.Duration.Companion.seconds
 class TtlDiskCache(
     val directory: File,
     private val indexFile: File,
-    private val ttl: Duration,
+    /**
+     * How long after a write an entry stays valid, or null when entries never expire and
+     * [maxSizeBytes] is the only bound.
+     */
+    private val ttl: Duration?,
     scope: CoroutineScope,
+    /**
+     * The cap on the entries' total bytes, or null when unbounded. Evaluated on every write and
+     * load, so a setting behind it takes effect without a restart. When set, a read moves the
+     * entry to the most-recently-used end, and the oldest entries are dropped first.
+     */
+    private val maxSizeBytes: (() -> Long)? = null,
     private val saveDelay: Duration = 2.seconds,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
@@ -46,7 +63,8 @@ class TtlDiskCache(
 
     private val mutex = Mutex()
 
-    // In the order they were written, so the expired ones come first
+    // In write order in TTL mode, so the expired ones come first; in last-access order in LRU
+    // mode, so the least recently used ones come first
     private val entries = LinkedHashMap<String, Entry>()
 
     private var loaded = false
@@ -88,6 +106,16 @@ class TtlDiskCache(
         if (entry.isExpired() || !entry.file.exists()) {
             remove(entry)
             return@locked null
+        }
+        // LRU mode only: a hit makes the entry the most recently used, so eviction drops the
+        // entries nobody read. In TTL mode the write time must stay put, or reads would extend
+        // the entry's life past its TTL.
+        if (ttl == null && maxSizeBytes != null) {
+            entries.remove(entry.file.name)
+            val touched = Entry(entry.file, entry.size, now())
+            entries[touched.file.name] = touched
+            latestWrite = maxOf(latestWrite, touched.writtenAt)
+            changed()
         }
         entry.file
     }
@@ -138,6 +166,7 @@ class TtlDiskCache(
                 size += entry.size
                 latestWrite = maxOf(latestWrite, entry.writtenAt)
                 removeExpired()
+                evictToSize()
                 changed()
             }
             file
@@ -206,6 +235,7 @@ class TtlDiskCache(
 
         if (unindexed || entries.size != indexed.size) changed()
         removeExpired()
+        evictToSize()
     }
 
     /**
@@ -260,6 +290,19 @@ class TtlDiskCache(
         if (removed) changed()
     }
 
+    /**
+     * Drops the least recently used entries until the entries fit in [maxSizeBytes]. Does nothing
+     * when there's no cap. The entries are in write order in TTL mode and in last-access order in
+     * LRU mode, so the first entry is always the one to drop.
+     */
+    private fun evictToSize() {
+        val cap = maxSizeBytes?.invoke()?.takeIf { it > 0 } ?: return
+        while (size > cap) {
+            val oldest = entries.values.firstOrNull() ?: return
+            remove(oldest)
+        }
+    }
+
     private fun remove(entry: Entry) {
         entries.remove(entry.file.name)
         entry.file.delete()
@@ -304,7 +347,10 @@ class TtlDiskCache(
 
     private fun tempFile(parent: File, name: String) = File(parent, "$name.$TEMP_INFIX${UUID.randomUUID()}")
 
-    private fun Entry.isExpired() = now() - writtenAt >= ttl.inWholeMilliseconds
+    private fun Entry.isExpired(): Boolean {
+        val ttl = ttl ?: return false
+        return now() - writtenAt >= ttl.inWholeMilliseconds
+    }
 
     private fun fileName(key: String) = key.encodeUtf8().sha256().hex()
 

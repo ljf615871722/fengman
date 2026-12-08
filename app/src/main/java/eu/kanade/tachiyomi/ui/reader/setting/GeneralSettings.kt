@@ -17,7 +17,7 @@ data class GeneralSettings(
     val volumeKeysInverted: Boolean,
     val alwaysShowChapterTransition: Boolean,
     val navigationOverlayOnStart: Boolean,
-    // V4.4: 距章节末尾多少页时预取下一章（默认 5，与上游写死的 5 一致）
+    // V4.4: 预取距离（默认 5）：距章节末尾多少页时预取下一章 + 流量受限时章内往前预下多少页
     val prefetchDistance: Int,
 ) {
     val automaticBackground: Boolean

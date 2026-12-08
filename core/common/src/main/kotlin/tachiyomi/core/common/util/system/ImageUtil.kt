@@ -30,6 +30,7 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.InputStream
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -191,7 +192,12 @@ object ImageUtil {
      */
     fun chooseBackground(context: Context, imageStream: InputStream): Drawable {
         val image = try {
-            ImageDecoder.open(imageStream).use { it.decodeNext() to it.isHdr }.let { (res, hdr) ->
+            // Only a few edge pixels are ever read: decode a ~512px sample, not the
+            // full page (a 4000x3000 page is ~48MB at full size, ~0.75MB sampled).
+            ImageDecoder.open(imageStream).use { dec ->
+                val sample = ceil(maxOf(dec.width, dec.height) / 512.0).toInt().coerceAtLeast(1)
+                dec.decode(null, sample) to dec.isHdr
+            }.let { (res, hdr) ->
                 res.use {
                     val config = if (hdr) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
                     createBitmap(res.width, res.height, config).also { bitmap ->

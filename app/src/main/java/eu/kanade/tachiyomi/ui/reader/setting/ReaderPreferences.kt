@@ -158,7 +158,8 @@ class ReaderPreferences(
     // 0 = 整页旋转 90° 填满竖屏；1 = 拆成左右两半依次阅读
     val widePageFitMode: Preference<Int> = preferenceStore.getInt("pref_wide_page_fit_mode", 0)
 
-    // V4.4: 距章节末尾多少页时预取下一章
+    // V4.4: 预取距离（默认 5，与上游写死的 5 一致）：距章节末尾多少页时预取下一章，
+    // 以及流量受限时（非 Wi-Fi）章内往前预下多少页；Wi-Fi 下章内整章往前下。
     val prefetchDistance: Preference<Int> = preferenceStore.getInt("pref_prefetch_distance", 5)
 
     // V4.4: 打开章节时按第一页宽高比自动识别条漫/页漫

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -13,6 +14,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageErrorView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.decodePreview
 import eu.kanade.tachiyomi.ui.reader.viewer.processStripImage
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.Dispatchers
@@ -185,14 +187,19 @@ class WebtoonPageHolder(
         try {
             val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
             // Splitting and merging decode the image, which is CPU work
+            // The preview is decoded in this same block, from the processed source, so it matches
+            // the final image and costs no extra network, disk read or full-size decode.
+            var preview: Bitmap? = null
             val (source, isAnimated) = withContext(Dispatchers.Default) {
                 // V4.4: 条漫不做横幅宽图自动适配（竖向滚动，转 90° 会让人物躺倒）；
                 // 横幅适配仅对页漫生效，偏好 autoAdaptWidePagesToPortrait 保留但条漫不消费。
                 val source = viewer.simpleLongStrip.page.processStripImage(buffer)
                 val isAnimated = ImageUtil.isAnimatedAndSupported(source)
+                preview = decodePreview(source)
                 Pair(source, isAnimated)
             }
             withContext(Dispatchers.Main) {
+                frame.showPreview(preview)
                 frame.setImage(
                     source,
                     isAnimated,

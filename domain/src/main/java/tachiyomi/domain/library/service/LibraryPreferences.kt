@@ -357,6 +357,12 @@ class LibraryPreferences(
 
     val autoClearChapterCache: Preference<Boolean> = preferenceStore.getBoolean("auto_clear_chapter_cache", false)
 
+    /**
+     * Chapter page-image cache cap in bytes. 0 means automatic: a tenth of the free space,
+     * between 256 MB and 1 GB (see ChapterCache). Set from Settings → Data.
+     */
+    val chapterImageCacheSize: Preference<Long> = preferenceStore.getLong("chapter_image_cache_size", 0L)
+
     val hideMissingChapters: Preference<Boolean> = preferenceStore.getBoolean(
         "pref_hide_missing_chapter_indicators",
         false,

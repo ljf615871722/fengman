@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.viewer
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PointF
@@ -10,6 +11,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.GestureDetector
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -76,6 +78,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     private fun applyPageColorFilter() {
         val filter = pageColorFilter
+        previewView?.colorFilter = filter
         when (val view = pageView) {
             is ImageView -> view.colorFilter = filter
             is WebtoonStripImageView -> view.colorFilter = filter
@@ -88,6 +91,64 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     private var stripRequest: Disposable? = null
+
+    // Small downsampled preview of the page, shown under the full-size view while it is still
+    // building tiles (SSIV) / cutting strips / decoding (animated), so a disk-cache, back-flip
+    // or prefetch hit does not flash blank. Decoded by the holder from the page data it already
+    // holds in memory; this view owns the bitmap from showPreview() on and frees it in
+    // hidePreview(). Never the previous page and never a cached full-size image.
+    private var previewView: AppCompatImageView? = null
+    private var previewBitmap: Bitmap? = null
+
+    /**
+     * Shows [bitmap] as a placeholder under the page image, until the full image reports ready
+     * or errors, or this view is recycled. A null bitmap (preview decode failed) just clears
+     * any stale preview left by the previous page.
+     */
+    fun showPreview(bitmap: Bitmap?) {
+        hidePreview()
+        if (bitmap == null) return
+        previewBitmap = bitmap
+        val view = previewView ?: AppCompatImageView(context).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            previewView = this
+        }
+        view.setImageBitmap(bitmap)
+        view.colorFilter = pageColorFilter
+        view.isVisible = true
+        if (view.parent == null) {
+            // Index 0 keeps it under the page view, the progress indicator and the error layout.
+            // MATCH_PARENT both ways: it fills the frame the full-size view will fill, and
+            // FIT_CENTER puts it where the page will land (CENTER_INSIDE / FIT_WIDTH).
+            addView(
+                view,
+                0,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+                    gravity = Gravity.CENTER
+                },
+            )
+        }
+    }
+
+    /**
+     * Hides the preview and frees its bitmap. Called when the full image is ready or errors,
+     * when the view is recycled, and before a new preview replaces the old one.
+     */
+    fun hidePreview() {
+        previewView?.let {
+            it.setImageDrawable(null)
+            it.isVisible = false
+        }
+        previewBitmap?.recycle()
+        previewBitmap = null
+    }
+
+    // Animated pages are loaded with `enqueue`, whose Disposable is NOT
+    // attached to the view, so `ImageView.dispose()` in recycle() cannot
+    // cancel it. Track it explicitly or a flipped-past animated page keeps
+    // decoding and its onSuccess can land on the page this view was reused for.
+    private var animatedRequest: Disposable? = null
 
     private var config: Config? = null
 
@@ -103,12 +164,14 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     @CallSuper
     open fun onImageLoaded() {
+        hidePreview()
         onImageLoaded?.invoke()
         background = pageBackground
     }
 
     @CallSuper
     open fun onImageLoadError(error: Throwable?) {
+        hidePreview()
         onImageLoadError?.invoke(error)
     }
 
@@ -196,8 +259,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     fun recycle() {
+        hidePreview()
         stripRequest?.dispose()
         stripRequest = null
+        animatedRequest?.dispose()
+        animatedRequest = null
         pageView?.let {
             when (it) {
                 is SubsamplingScaleImageView -> it.recycle()
@@ -449,9 +515,16 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     onImageLoadError(result.throwable)
                 },
             )
+            // No size used to mean Size.ORIGINAL: a huge animated page decoded
+            // full-size. Bound it to the view, like the strips request below.
+            .size(ViewSizeResolver(this))
+            .precision(Precision.INEXACT)
             .crossfade(false)
             .build()
-        context.imageLoader.enqueue(request)
+        // Cancel any request still running for the page this view showed
+        // before, like requestStrips() does for strips.
+        animatedRequest?.dispose()
+        animatedRequest = context.imageLoader.enqueue(request)
     }
 
     private fun Int.getSystemScaledDuration(): Int {

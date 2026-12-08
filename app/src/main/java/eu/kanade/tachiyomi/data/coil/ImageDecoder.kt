@@ -14,6 +14,7 @@ import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import coil3.request.maxBitmapSize
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
@@ -81,11 +82,20 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
                 }
 
                 // Shrunk while decoding. Sizes round up, so may be a pixel over BitmapFactory's.
+                // maxBitmapSize is a cooperative cap (4096 by default): an ORIGINAL-size
+                // request for a huge page must not allocate past it.
+                val dstSize = DecodeUtils.computeDstSize(
+                    srcWidth = dec.width,
+                    srcHeight = dec.height,
+                    targetSize = options.size,
+                    scale = options.scale,
+                    maxSize = options.maxBitmapSize,
+                )
                 val sampleSize = DecodeUtils.calculateInSampleSize(
                     srcWidth = dec.width,
                     srcHeight = dec.height,
-                    dstWidth = options.size.widthPx(options.scale) { dec.width },
-                    dstHeight = options.size.heightPx(options.scale) { dec.height },
+                    dstWidth = dstSize.first,
+                    dstHeight = dstSize.second,
                     scale = options.scale,
                 )
                 DecodeResult(

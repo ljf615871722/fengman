@@ -2,11 +2,13 @@ package eu.kanade.tachiyomi.ui.reader.viewer.pager
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageErrorView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.decodePreview
 import eu.kanade.tachiyomi.ui.reader.viewer.processPagedImage
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +69,11 @@ class PagerPageHolder(
         super.onDetachedFromWindow()
         loadJob?.cancel()
         loadJob = null
+        // Pager views are not pooled like webtoon holders, so nothing else
+        // releases this page's image: free the decoded tiles/bitmaps and any
+        // in-flight Coil request (animated page) here, otherwise they stay
+        // alive until the detached view is garbage collected.
+        recycle()
     }
 
     private fun initProgressIndicator() {
@@ -145,6 +152,9 @@ class PagerPageHolder(
         try {
             val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
             // Splitting, merging and sampling the background decode the image, which is CPU work
+            // The preview is decoded in this same block, from the processed source, so it matches
+            // the final image and costs no extra network, disk read or full-size decode.
+            var preview: Bitmap? = null
             val (source, isAnimated, background) = withContext(Dispatchers.Default) {
                 val source = viewer.simplePaged.processPagedImage(
                     item,
@@ -161,9 +171,11 @@ class PagerPageHolder(
                 } else {
                     null
                 }
+                preview = decodePreview(source)
                 Triple(source, isAnimated, background)
             }
             withContext(Dispatchers.Main) {
+                showPreview(preview)
                 setImage(
                     source,
                     isAnimated,

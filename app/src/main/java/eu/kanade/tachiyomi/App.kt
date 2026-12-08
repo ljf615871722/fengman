@@ -16,6 +16,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.preference.PreferenceManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
@@ -64,6 +65,7 @@ import mihon.core.metro.GraphProvider
 import mihon.core.migration.Migration
 import mihon.core.migration.Migrator
 import mihon.telemetry.TelemetryConfig
+import okio.Path.Companion.toOkioPath
 import org.conscrypt.Conscrypt
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
@@ -225,6 +227,13 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             val sourceManager = sourceManager.value
             components {
                 // NetworkFetcher.Factory
+                // HttpEngine deferred: Coil's Cronet-based fetcher bypasses the
+                // shared OkHttpClient's interceptors (default User-Agent, Cloudflare
+                // challenge clearance, shared cookie jar, DoH), so covers from
+                // shielded sources could fail. Re-enable only after confirming
+                // which sources are safe: add coil-network-httpengine back to the
+                // coil bundle and register HttpEngineNetworkFetcherFactory() here,
+                // before the OkHttp factory. OkHttp stays the fetcher for now.
                 add(OkHttpNetworkFetcherFactory(callFactoryLazy::value))
                 // Decoder.Factory
                 add(ImageDecoder.Factory())
@@ -254,6 +263,19 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             memoryCache(
                 MemoryCache.Builder()
                     .maxSizePercent(context, if (lowMemoryMode) 0.10 else 0.15)
+                    .build(),
+            )
+
+            // Disk cache: covers and icons only. Reader pages never go through Coil — HttpPageLoader
+            // stores them in ChapterCache, and the viewer loads them with diskCachePolicy DISABLED —
+            // so this size is about covers, not pages. Coil's default is 2% of disk capped at
+            // 250 MB; keep the 2% (Coil 3.7.0 sizes it from available space) but raise the ceiling
+            // to 512 MB, enough for a large library's covers.
+            diskCache(
+                DiskCache.Builder()
+                    .directory(context.cacheDir.resolve("image_cache").toOkioPath())
+                    .maxSizePercent(context, 0.02)
+                    .maximumMaxSizeBytes(512L * 1024 * 1024)
                     .build(),
             )
 

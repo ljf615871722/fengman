@@ -1540,6 +1540,14 @@ open class WebGpuViewer(
                 previewing = false
                 return
             }
+            // A page that will be trimmed must not preview untrimmed: the preview is
+            // positioned with full dimensions, and the trim correction (rehome) would
+            // visibly jump it once the full image is decoded. Skip the preview; the
+            // whole frame installs trimmed from the start, at the right place.
+            if (cropBorders && !isDualPageMode()) {
+                previewing = false
+                return
+            }
             val shown = preview
             if (shown == null) {
                 val single = ImagePage.ImageSingle(

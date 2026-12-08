@@ -3,6 +3,7 @@ package eu.kanade.presentation.more.settings.screen
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -325,6 +326,23 @@ object SettingsDataScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = libraryPreferences.autoClearChapterCache,
                     title = stringResource(MR.strings.pref_auto_clear_chapter_cache),
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = libraryPreferences.chapterImageCacheSize,
+                    entries = mapOf(
+                        0L to stringResource(MR.strings.label_auto),
+                        512L * 1024 * 1024 to Formatter.formatFileSize(context, 512L * 1024 * 1024),
+                        1024L * 1024 * 1024 to Formatter.formatFileSize(context, 1024L * 1024 * 1024),
+                        2L * 1024 * 1024 * 1024 to Formatter.formatFileSize(context, 2L * 1024 * 1024 * 1024),
+                    ),
+                    title = stringResource(MR.strings.pref_chapter_image_cache_size),
+                    subtitleProvider = { value, entries ->
+                        if (value == 0L) {
+                            stringResource(MR.strings.pref_chapter_image_cache_size_auto_summary)
+                        } else {
+                            entries[value] ?: Formatter.formatFileSize(context, value)
+                        }
+                    },
                 ),
             ),
         )

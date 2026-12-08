@@ -1,9 +1,41 @@
 package eu.kanade.tachiyomi.ui.reader.viewer
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import okio.BufferedSource
 import tachiyomi.core.common.util.system.ImageUtil
+
+/**
+ * A small downsampled preview of the page image, decoded from the already processed [source]
+ * (split/rotated, so it matches the final image) without consuming it: [BufferedSource.peek]
+ * leaves the data whole for the full-size decode that follows. Callers decode it on the same
+ * background thread that processes the page, so it costs one ~10-30ms downsample and no extra
+ * network, disk read or full-size decode. Returns null when the image cannot be decoded; the
+ * caller then simply shows no preview. The bitmap is small (a typical page decodes to
+ * 200-400px wide, a few hundred KB; at most ~360x1440, ~2MB, for a very tall strip) and lives
+ * only inside the visible holder that shows it.
+ */
+fun decodePreview(source: BufferedSource, targetWidth: Int = 360, maxHeight: Int = 1440): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0) return null
+        // inSampleSize is a power of two; grow it until both sides fit the caps, so a very
+        // tall strip cannot blow up the preview bitmap either.
+        var sampleSize = 1
+        while (width / sampleSize > targetWidth || height / sampleSize > maxHeight) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, options) }
+    } catch (_: Exception) {
+        null
+    }
+}
 
 /**
  * The image of [page] as a pager shows it: a wide page rotated to fit or split in two, the half on the reading
