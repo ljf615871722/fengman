@@ -105,6 +105,11 @@ jobs:
       # Upload both APKs straight to a DRAFT Release (no Actions artifacts).
       # Tag is v<versionName> from app/build.gradle.kts. Rebuilds overwrite
       # the same assets (--clobber). Draft stays unpublished until Boss says so.
+      # NOTE 2026-12-08: gh release create once created an "untagged-<sha>"
+      # release instead of v4.6.36 while the step still reported success,
+      # so a "successful" build left no draft and the APKs were lost.
+      # Create the release with the REST API (tag is explicit) and verify
+      # both assets afterwards; fail loudly if anything is missing.
       - name: Upload APKs to draft Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,10 +118,22 @@ jobs:
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
           TAG="v$VERSION"
           echo "version=$VERSION tag=$TAG"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "枫漫 $VERSION" --notes "枫漫 $VERSION（构建产物直传，待发布）"
-          fi
           cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "fengman-$VERSION-arm64-v8a-debug.apk"
           cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "fengman-$VERSION-arm64-v8a.apk"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            curl -fsS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${{ github.repository }}/releases" \
+              -d "{\"tag_name\":\"$TAG\",\"name\":\"枫漫 $VERSION\",\"body\":\"枫漫 $VERSION（构建产物直传，待发布）\",\"draft\":true}" \
+              -o /tmp/release.json
+            echo "release created, tag:"
+            grep -o '"tag_name": *"[^"]*"' /tmp/release.json
+          fi
           gh release upload "$TAG" "fengman-$VERSION-arm64-v8a-debug.apk" "fengman-$VERSION-arm64-v8a.apk" --clobber
-          echo "uploaded to draft release $TAG"
+          echo "verifying $TAG assets:"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort | tee /tmp/assets.txt
+          grep -qx "fengman-$VERSION-arm64-v8a.apk" /tmp/assets.txt
+          grep -qx "fengman-$VERSION-arm64-v8a-debug.apk" /tmp/assets.txt
+          echo "uploaded and verified draft release $TAG"

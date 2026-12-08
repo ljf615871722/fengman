@@ -8,7 +8,7 @@
 
 ### 个人自用漫画阅读器
 
-基于 Mihon v0.21.3 的个人 fork，仅供自用。
+基于 Mihon v0.21.3 的个人 fork。
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-0877d2)](./LICENSE)
 [![Release](https://img.shields.io/github/v/release/ljf615871722/fengman?label=Release)](https://github.com/ljf615871722/fengman/releases)
@@ -17,15 +17,15 @@
 
 ## 这是什么
 
-枫漫是 Mihon 的个人 fork，名字和图标都已换成枫漫，界面和功能按自己的使用习惯改过。只在自己手机上用，不公开分发。
+枫漫是 Mihon 的个人 fork，名字和图标都已换成枫漫，界面和功能按自己的使用习惯改过。
 
 ## 下载安装
 
-- 去 [Releases](https://github.com/ljf615871722/fengman/releases) 下载最新版的 APK，例如 `fengman-v4.6.2-arm64-v8a.apk`。
-- 仅支持 arm64-v8a，需要 Android 8.0 或更高。
-- 各版本使用同一固定签名，可直接覆盖安装，不用卸载重装。
+- 去 [Releases](https://github.com/ljf615871722/fengman/releases) 下载最新版的 APK，例如 `fengman-4.6.36-arm64-v8a.apk`。
+- 仅支持 arm64-v8a，需要 Android 13 或更高。
+- **4.6.36 起换了签名证书**：从 4.6.35 或更早版本升级，须先在 App 里备份，再卸载重装（签名不同，无法覆盖安装）。4.6.36 及之后版本之间可直接覆盖安装。
 
-当前版本：V4.6.2（versionCode 46）。
+当前版本：V4.6.36（versionCode 78）。
 
 ## 功能
 
@@ -39,10 +39,10 @@ Mihon 原有的功能都保留：
 
 Fork 改动：
 
-- 应用名改为枫漫，启动图标为深紫底金色 H。
-- 按作者自动分组、动态分组视图（作者 / 标签 / 来源 / 状态 / 语言），不改数据库。
-- 全部分组快速跳转，支持搜索和计数。
-- 液态玻璃底栏和顶栏。
+- 应用名改为枫漫，启动图标为米白 F、紫蓝渐变。
+- 书架按作者分组：分组可设中文备注名、罗马音副标题、封面认人、从书跳作者、置顶/最近；作者页、全局搜索、组内筛选、A–Z 索引；中文别名查库、标题本地翻译（ML Kit 离线）。
+- 液态玻璃：顶栏真模糊，卡片、弹窗、底栏磨砂。
+- 高清阅读器（可开关）、章节缓存 TTL、WebView 修复。
 - 界面标签全部使用中文。
 - 全局搜索优化：跨源合并去重、搜索历史、源状态角标、筛选即时生效。
 - 书架显示模式：紧凑网格 / 舒适网格 / 仅封面 / 列表。
