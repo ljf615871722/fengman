@@ -1,15 +1,11 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
 import android.content.Context
-import android.graphics.PointF
 import android.graphics.Rect
 import android.os.SystemClock
-import android.view.InputDevice
-import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import ca.mpreg.imagedecoder.ImageDecoder
-import ca.mpreg.webgpuviewer.ImageView
 import ca.mpreg.webgpuviewer.closeTo
 import ca.mpreg.webgpuviewer.renderer.GainmapInput
 import ca.mpreg.webgpuviewer.renderer.Image
@@ -29,7 +25,9 @@ import ca.mpreg.webgpuviewer.transition.TransitionStackRight
 import ca.mpreg.webgpuviewer.transition.TransitionStackUp
 import ca.mpreg.webgpuviewer.viewer.AnimationFrame
 import ca.mpreg.webgpuviewer.viewer.ImagePage
+import ca.mpreg.webgpuviewer.viewer.ImageViewer
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
+import ca.mpreg.webgpuviewer.viewer.ImageViewerState
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
@@ -37,11 +35,19 @@ import eu.kanade.tachiyomi.ui.reader.model.DownloadStream
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import eu.kanade.tachiyomi.ui.reader.setting.GeneralSettings
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.TransitionAnimation
+import eu.kanade.tachiyomi.ui.reader.viewer.DualPageSettings
+import eu.kanade.tachiyomi.ui.reader.viewer.LongStripSettings
+import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView.ZoomStartPosition
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
-import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
+import eu.kanade.tachiyomi.ui.reader.viewer.collectChanges
+import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelPaging
+import eu.kanade.tachiyomi.ui.reader.viewer.pager.SimplePagedSettings
+import eu.kanade.tachiyomi.ui.reader.viewer.position
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.SimpleLongStripSettings
 import eu.kanade.tachiyomi.util.system.createReaderThemeContext
 import eu.kanade.tachiyomi.util.system.readerBackgroundColor
 import kotlinx.coroutines.CancellationException
@@ -52,11 +58,16 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.app.di.appGraph
+import okio.Buffer
+import okio.BufferedSource
+import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import java.io.FilterInputStream
 import java.lang.ref.WeakReference
@@ -78,7 +89,7 @@ open class WebGpuViewer(
     val activity: ReaderActivity,
     val isReversed: Boolean,
     val isVertical: Boolean,
-    val pager: ImageView = ImageView(activity, isVertical = isVertical, isReversed = isReversed),
+    val viewerState: ImageViewerState = ImageViewerState(isVertical = isVertical, isReversed = isReversed),
 ) : Viewer {
 
     open val isContinuous: Boolean = false
@@ -88,7 +99,7 @@ open class WebGpuViewer(
     private var cachedBackgroundColor: Int? = null
 
     internal fun readerBackgroundColor(): Int =
-        cachedBackgroundColor ?: activity.baseContext.readerBackgroundColor(config.theme)
+        cachedBackgroundColor ?: activity.baseContext.readerBackgroundColor(general.theme)
             .also { cachedBackgroundColor = it }
 
     @Volatile
@@ -142,6 +153,25 @@ open class WebGpuViewer(
      */
     private val loneIndices = HashMap<Long?, TreeSet<Int>>()
 
+    /**
+     * Indices of the wide pages split into two halves, by chapter - see [ViewerReaderPage.half].
+     * Outlives [pageCache]: navigation to a half depends on it long after the page is evicted.
+     * Guarded by [lock], like [loneIndices]. Cleared whenever the page settings change, so a
+     * switch of the wide-page mode never leaves a stale split behind.
+     */
+    private val splitIndices = HashMap<Long?, TreeSet<Int>>()
+
+    /** Whether [page] was split into two halves by [processWidePage]. */
+    private fun isSplitPage(page: ReaderPage): Boolean =
+        synchronized(lock) { splitIndices[page.chapter.chapter.id]?.contains(page.index) == true }
+
+    /** Records that [page] was split into two halves. Idempotent. */
+    private fun recordSplit(page: ReaderPage) {
+        synchronized(lock) {
+            splitIndices.getOrPut(page.chapter.chapter.id) { TreeSet() }.add(page.index)
+        }
+    }
+
     /** Chapters [preloadChapterThenRetry] is already waiting on, by id. */
     private val chapterPreloadsInFlight = HashSet<Long?>()
 
@@ -158,12 +188,12 @@ open class WebGpuViewer(
     private val pairAspectTolerance = 0.1f
 
     private sealed class PageKey {
-        data class Reader(val chapterId: Long?, val index: Int) : PageKey()
+        data class Reader(val chapterId: Long?, val index: Int, val half: Int = 0) : PageKey()
         data class Transition(val prevId: Long?, val nextId: Long?) : PageKey()
     }
 
     private fun pageKey(page: ViewerPage): PageKey = when (page) {
-        is ViewerReaderPage -> PageKey.Reader(page.page.chapter.chapter.id, page.page.index)
+        is ViewerReaderPage -> PageKey.Reader(page.page.chapter.chapter.id, page.page.index, page.half)
         is ViewerTransitionPage -> PageKey.Transition(page.prevChapter?.chapter?.id, page.nextChapter?.chapter?.id)
         else -> PageKey.Transition(null, null)
     }
@@ -258,10 +288,56 @@ open class WebGpuViewer(
         }
     }
 
+    private val settingsViewModel = activity.settingsViewModel
+
     /**
-     * Configuration used by the pager, like allow taps, scale mode on images, page transitions...
+     * Settings every paged viewer uses, like scale mode on images or tap zones, which the long strip uses too.
      */
-    val config = WebGpuConfig(this, scope)
+    val paged: PagedSettings
+        get() = settingsViewModel.paged.value
+
+    /**
+     * Settings every long strip viewer uses, like crop image borders.
+     */
+    val longStrip: LongStripSettings
+        get() = settingsViewModel.longStrip.value
+
+    /**
+     * Settings only the pager viewers use: the wide-page and dual-page switches the HQ paged
+     * viewer transforms with. The standard pager reads the same state through its holder.
+     */
+    val simplePaged: SimplePagedSettings
+        get() = settingsViewModel.simplePaged.value
+
+    /**
+     * Settings only the long strip viewers use: the dual-page switches the HQ continuous viewer
+     * transforms with. The standard webtoon reads the same state through its holder.
+     */
+    val simpleLongStrip: SimpleLongStripSettings
+        get() = settingsViewModel.simpleLongStrip.value
+
+    /**
+     * Settings only the paged WebGPU viewers use, like page transitions, which the long strip uses too.
+     */
+    val webgpuPaged: WebGpuPagedSettings
+        get() = settingsViewModel.webgpuPaged.value
+
+    /**
+     * Settings only the long strip WebGPU viewer uses, like the page gap.
+     */
+    val webgpuLongStrip: WebGpuLongStripSettings
+        get() = settingsViewModel.webgpuLongStrip.value
+
+    /**
+     * Settings shared by every viewer, like allow taps.
+     */
+    val general: GeneralSettings
+        get() = settingsViewModel.general.value
+
+    val imageZoomType: ZoomStartPosition
+        get() = paged.page.zoomStart.position(
+            auto = if (isReversed) ZoomStartPosition.RIGHT else ZoomStartPosition.LEFT,
+        )
 
     // Read from the render and decode threads, via the prevChapter/nextChapter getters.
     @Volatile
@@ -426,10 +502,10 @@ open class WebGpuViewer(
      * Gets or creates a page. Thread-safe.
      * @param referencePage The page to use as reference for eviction (defaults to currentPage)
      */
-    fun getPage(page: ReaderPage, referencePage: ViewerPage? = null): ViewerPage {
-        val key = PageKey.Reader(page.chapter.chapter.id, page.index)
+    fun getPage(page: ReaderPage, half: Int = 0, referencePage: ViewerPage? = null): ViewerPage {
+        val key = PageKey.Reader(page.chapter.chapter.id, page.index, half)
         return synchronized(lock) {
-            findInCache(key) ?: ViewerReaderPage(page).also { newPage ->
+            findInCache(key) ?: ViewerReaderPage(page, half).also { newPage ->
                 pageCache[key] = newPage
                 val limit = cacheSize
                 while (pageCache.size > limit) {
@@ -508,13 +584,19 @@ open class WebGpuViewer(
         override var imagePage: ImagePage = TransitionPage(this@WebGpuViewer, prevChapter, nextChapter)
 
         override val prev: ViewerPage?
-            get() = prevChapter?.pages?.lastOrNull()?.let { getPage(it, currentPage) }
+            get() = prevChapter?.pages?.lastOrNull()?.let { getPage(it, referencePage = currentPage) }
 
         override val next: ViewerPage?
-            get() = nextChapter?.pages?.firstOrNull()?.let { getPage(it, currentPage) }
+            get() = nextChapter?.pages?.firstOrNull()?.let { getPage(it, referencePage = currentPage) }
     }
 
-    inner class ViewerReaderPage(val page: ReaderPage) : ViewerPage() {
+    /**
+     * One displayed page. [half] is which half of a split wide page this is: 0 is the whole page,
+     * or the first half in reading direction; 1 is the second half - see [processWidePage] and
+     * [splitIndices]. Both halves share the same [ReaderPage] (and its stream, which re-opens the
+     * file per decode) and report the same progress; only the cache key and the cropped side differ.
+     */
+    inner class ViewerReaderPage(val page: ReaderPage, val half: Int = 0) : ViewerPage() {
         /** Cached spread ImagePage when this page is the anchor of a dual-page spread */
         var spreadPage: ImagePage.ImageSpread? = null
 
@@ -579,55 +661,67 @@ open class WebGpuViewer(
             }
 
         override val prev: ViewerPage?
-            get() = page.chapter.pages?.let { pages ->
-                pages.getOrNull(page.index - 1)?.let { getPage(it, currentPage) } ?: run {
-                    val prevChapter = prevChapter ?: return@run getPage(null, page.chapter, currentPage)
+            get() = if (half == 1) {
+                // Second half: back to the first half of the same page.
+                getPage(page, half = 0, referencePage = currentPage)
+            } else {
+                page.chapter.pages?.let { pages ->
+                    pages.getOrNull(page.index - 1)?.let {
+                        // Land on the second half when the previous page was split.
+                        getPage(it, half = if (isSplitPage(it)) 1 else 0, referencePage = currentPage)
+                    } ?: run {
+                        val prevChapter = prevChapter ?: return@run getPage(null, page.chapter, currentPage)
 
-                    if (prevChapter.state !is ReaderChapter.State.Loaded) {
-                        preloadChapterThenRetry(prevChapter)
-                    }
+                        if (prevChapter.state !is ReaderChapter.State.Loaded) {
+                            preloadChapterThenRetry(prevChapter)
+                        }
 
-                    if (config.alwaysShowChapterTransition) {
-                        getPage(prevChapter, page.chapter, currentPage)
-                    } else {
-                        prevChapter.pages?.lastOrNull()?.let { getPage(it, currentPage) }
+                        if (general.alwaysShowChapterTransition) {
+                            getPage(prevChapter, page.chapter, currentPage)
+                        } else {
+                            prevChapter.pages?.lastOrNull()?.let {
+                                getPage(it, half = if (isSplitPage(it)) 1 else 0, referencePage = currentPage)
+                            }
+                        }
                     }
                 }
             }
 
         override val next: ViewerPage?
-            get() = page.chapter.pages?.let { pages ->
-                pages.getOrNull(page.index + 1)?.let { getPage(it, currentPage) } ?: run {
-                    val nextChapter = nextChapter ?: return@run getPage(page.chapter, null, currentPage)
+            get() = if (half == 0 && isSplitPage(page)) {
+                // First half of a split wide page: the second half comes before the next page.
+                getPage(page, half = 1, referencePage = currentPage)
+            } else {
+                page.chapter.pages?.let { pages ->
+                    pages.getOrNull(page.index + 1)?.let { getPage(it, referencePage = currentPage) } ?: run {
+                        val nextChapter = nextChapter ?: return@run getPage(page.chapter, null, currentPage)
 
-                    if (nextChapter.state !is ReaderChapter.State.Loaded) {
-                        preloadChapterThenRetry(nextChapter)
-                    }
+                        if (nextChapter.state !is ReaderChapter.State.Loaded) {
+                            preloadChapterThenRetry(nextChapter)
+                        }
 
-                    if (config.alwaysShowChapterTransition) {
-                        getPage(page.chapter, nextChapter, currentPage)
-                    } else {
-                        nextChapter.pages?.firstOrNull()?.let { getPage(it, currentPage) }
+                        if (general.alwaysShowChapterTransition) {
+                            getPage(page.chapter, nextChapter, currentPage)
+                        } else {
+                            nextChapter.pages?.firstOrNull()?.let { getPage(it, referencePage = currentPage) }
+                        }
                     }
                 }
             }
     }
 
-    /** Read live: these pages are built before the surface has a size, and outlive a rotation. */
-    private fun viewportPageWidth(half: Boolean): Int = if (half) pager.state.width / 2 else pager.state.width
-
     /**
-     * Check if dual page mode is currently active based on config and view dimensions.
+     * Check if dual page mode is currently active based on settings and view dimensions.
      * Dual page is never active for continuous (scrolling) viewers.
      */
     fun isDualPageMode(): Boolean {
         if (isContinuous) return false
-        return when (config.dualPageView) {
+        return when (webgpuPaged.page.dualPageView) {
             ReaderPreferences.DualPageView.NEVER -> false
             ReaderPreferences.DualPageView.ALWAYS -> true
             ReaderPreferences.DualPageView.WIDE -> {
-                val width = pager.state.width
-                val height = pager.state.height
+                val width = viewerState.width
+                val height = viewerState.height
                 width > 0 && height > 0 && width.toFloat() / height > 1f
             }
         }
@@ -755,7 +849,7 @@ open class WebGpuViewer(
     }
 
     init {
-        pager.state.apply {
+        viewerState.apply {
             fetchPage = fetch@{ index ->
                 val current = currentPage ?: return@fetch null
 
@@ -775,115 +869,163 @@ open class WebGpuViewer(
             }
 
             onTap = { offset ->
-                when (config.navigator.getAction(PointF(offset.x, offset.y))) {
-                    NavigationRegion.MENU -> activity.toggleMenu()
-                    NavigationRegion.NEXT -> moveToNext()
-                    NavigationRegion.PREV -> moveToPrevious()
-                    NavigationRegion.RIGHT -> moveRight()
-                    NavigationRegion.LEFT -> moveLeft()
-                }
+                activity.onViewerTap(offset)
             }
 
             onLongTap = { _ ->
-                if (activity.viewModel.state.value.menuVisible || config.longTapEnabled) {
+                if (activity.viewModel.state.value.menuVisible || general.longTapEnabled) {
                     (currentPage as? ViewerReaderPage)?.let { activity.onPageLongTap(it.page) }
                 }
             }
         }
 
-        config.imagePropertyChangedListener = {
-            // A theme change comes through here.
-            cachedBackgroundColor = null
-            cachedThemedContext = null
+        // The pages are made with all of these, applied at first only from the WebGPU paged ones every mode reads
+        settingsViewModel.general.collectChanges(scope) { old, new ->
+            if (old != null && old.theme != new.theme) {
+                onPageSettingsChanged()
+            }
+        }
+        settingsViewModel.webgpuPaged.collectChanges(scope) { old, new ->
+            if (old?.page != new.page) {
+                onPageSettingsChanged()
+            }
+        }
+        if (isContinuous) {
+            settingsViewModel.longStrip.collectChanges(scope) { old, _ ->
+                if (old != null) {
+                    onPageSettingsChanged()
+                }
+            }
+            settingsViewModel.webgpuLongStrip.collectChanges(scope) { old, new ->
+                if (old != null && old.page != new.page) {
+                    onPageSettingsChanged()
+                }
+            }
+        }
+        val common = if (isContinuous) {
+            settingsViewModel.webgpuLongStrip.map { it.common }
+        } else {
+            settingsViewModel.webgpuPaged.map { it.common }
+        }
+        common.distinctUntilChanged().collectChanges(scope) { old, new ->
+            if (old?.doubleTapGesturesDisabled != new.doubleTapGesturesDisabled) {
+                viewerState.doubleTapGesturesEnabled = !new.doubleTapGesturesDisabled
+            }
+            if (old?.imageFilters != new.imageFilters) {
+                // Else an older, slower load could land last.
+                imageFiltersJob?.cancel()
+                imageFiltersJob = scope.launch { viewerState.imageFilters = loadFilters(new.imageFilters) }
+            }
+            if (old?.tileFilters != new.tileFilters) {
+                tileFiltersJob?.cancel()
+                tileFiltersJob = scope.launch { viewerState.tileFilters = loadFilters(new.tileFilters) }
+            }
+        }
+        settingsViewModel.paged.collectChanges(scope) { old, new ->
+            if (old != null && old.page != new.page) {
+                onPageSettingsChanged()
+            }
+        }
+        // The wide-page / dual-page switches live in the simple settings, not in paged or
+        // webgpuPaged above: without this a toggle in WebGpuViewerSettings would change the
+        // preference but never rebuild the HQ pages. The branch each viewer reads decides
+        // which one it watches.
+        if (isContinuous) {
+            settingsViewModel.simpleLongStrip.collectChanges(scope) { old, new ->
+                if (old != null && old.page != new.page) {
+                    onPageSettingsChanged()
+                }
+            }
+        } else {
+            settingsViewModel.simplePaged.collectChanges(scope) { old, new ->
+                if (old != null && old != new) {
+                    onPageSettingsChanged()
+                }
+            }
+        }
+    }
 
-            val isDual = isDualPageMode()
-            pager.state.apply {
-                transition = when (if (isDual) config.transitionAnimationDual else config.transitionAnimation) {
-                    TransitionAnimation.BASIC -> if (isVertical) TransitionBasic.Vertical else TransitionBasic
-                    TransitionAnimation.FLIP -> TransitionFlip
-                    TransitionAnimation.FLIP_LEFT -> TransitionFlipLeft
-                    TransitionAnimation.FLIP_RIGHT -> TransitionFlipRight
-                    TransitionAnimation.STACK_LEFT -> TransitionStackLeft
-                    TransitionAnimation.STACK_RIGHT -> TransitionStackRight
-                    TransitionAnimation.STACK_UP -> TransitionStackUp
-                    TransitionAnimation.STACK_DOWN -> TransitionStackDown
-                    TransitionAnimation.SPHERE -> TransitionSphere
-                    TransitionAnimation.CUBE_INSIDE -> TransitionCube
-                    TransitionAnimation.CUBE_OUTSIDE -> TransitionCubeOuter
-                    TransitionAnimation.FADE -> TransitionFade
-                    TransitionAnimation.FADE_WHITE -> TransitionFadeWhite
-                    TransitionAnimation.NONE -> TransitionNone
+    /**
+     * Applies what the pages are made with and remakes them.
+     */
+    private fun onPageSettingsChanged() {
+        val pageSettings = webgpuPaged.page
+        // A theme change comes through here.
+        cachedBackgroundColor = null
+        cachedThemedContext = null
+
+        val isDual = isDualPageMode()
+        viewerState.apply {
+            transition = when (if (isDual) pageSettings.transitionAnimationDual else pageSettings.transitionAnimation) {
+                TransitionAnimation.BASIC -> if (isVertical) TransitionBasic.Vertical else TransitionBasic
+                TransitionAnimation.FLIP -> TransitionFlip
+                TransitionAnimation.FLIP_LEFT -> TransitionFlipLeft
+                TransitionAnimation.FLIP_RIGHT -> TransitionFlipRight
+                TransitionAnimation.STACK_LEFT -> TransitionStackLeft
+                TransitionAnimation.STACK_RIGHT -> TransitionStackRight
+                TransitionAnimation.STACK_UP -> TransitionStackUp
+                TransitionAnimation.STACK_DOWN -> TransitionStackDown
+                TransitionAnimation.SPHERE -> TransitionSphere
+                TransitionAnimation.CUBE_INSIDE -> TransitionCube
+                TransitionAnimation.CUBE_OUTSIDE -> TransitionCubeOuter
+                TransitionAnimation.FADE -> TransitionFade
+                TransitionAnimation.FADE_WHITE -> TransitionFadeWhite
+                TransitionAnimation.NONE -> TransitionNone
+            }
+
+            when (if (isDual) pageSettings.cutoutModeDual else pageSettings.cutoutMode) {
+                ReaderPreferences.CutoutMode.IGNORE -> avoidCutout = false
+                ReaderPreferences.CutoutMode.AVOID -> {
+                    avoidCutout = true
+                    alwaysAvoidCutout = false
                 }
 
-                when (if (isDual) config.cutoutModeDual else config.cutoutMode) {
-                    ReaderPreferences.CutoutMode.IGNORE -> avoidCutout = false
-                    ReaderPreferences.CutoutMode.AVOID -> {
-                        avoidCutout = true
-                        alwaysAvoidCutout = false
-                    }
-
-                    ReaderPreferences.CutoutMode.SHIFT -> {
-                        avoidCutout = true
-                        alwaysAvoidCutout = true
-                    }
-                }
-
-                (this as? ImageViewerContinuousState)?.let {
-                    backgroundColor = readerBackgroundColor()
-                    homeScale = config.continuousMinWidth / 100f
-                    scale = homeScale
-                    cropBorders = this@WebGpuViewer.cropBorders
-                    minScale = if (config.zoomOutDisabled) 0f else 0.1f
-
-                    (this@WebGpuViewer as? WebGpuViewerContinuous)?.let {
-                        if (this@WebGpuViewer.useGap) {
-                            pageGap = config.continuousGap / 100f
-                        }
-                    }
+                ReaderPreferences.CutoutMode.SHIFT -> {
+                    avoidCutout = true
+                    alwaysAvoidCutout = true
                 }
             }
 
-            synchronized(lock) {
-                decodeQueue.clear()
-                loadJobs.values.forEach { it.cancel() }
-                loadJobs.clear()
-                watchJobs.values.forEach { it.cancel() }
-                watchJobs.clear()
-                pageCache.values.forEach {
-                    it.state = PageState.IDLE
-                    (it as? ViewerReaderPage)?.spreadPage?.let(::cleanupImage)
-                    cleanupImage(it.imagePage)
-                }
-                pageCache.clear()
+            (this as? ImageViewerContinuousState)?.let {
+                backgroundColor = readerBackgroundColor()
+                homeScale = webgpuLongStrip.page.continuousMinWidth / 100f
+                scale = homeScale
+                cropBorders = this@WebGpuViewer.cropBorders
+                minScale = if (longStrip.zoomOutDisabled) 0f else 0.1f
 
-                currentPage = (currentPage as? ViewerReaderPage)?.page?.let { getPage(it) }
-                    ?: (currentPage as? ViewerTransitionPage)?.let {
-                        getPage(it.prevChapter, it.nextChapter)
+                (this@WebGpuViewer as? WebGpuViewerContinuous)?.let {
+                    if (this@WebGpuViewer.useGap) {
+                        pageGap = webgpuLongStrip.page.continuousGap / 100f
                     }
-
-                currentPage?.let { preloadPages(it) }
+                }
             }
-
-            pager.state.invalidate()
         }
 
-        config.navigationModeChangedListener = {
-            val showOnStart = config.navigationOverlayOnStart || config.forceNavigationOverlay
-            activity.binding.navigationOverlay.setNavigation(config.navigator, showOnStart)
+        synchronized(lock) {
+            decodeQueue.clear()
+            loadJobs.values.forEach { it.cancel() }
+            loadJobs.clear()
+            watchJobs.values.forEach { it.cancel() }
+            watchJobs.clear()
+            pageCache.values.forEach {
+                it.state = PageState.IDLE
+                (it as? ViewerReaderPage)?.spreadPage?.let(::cleanupImage)
+                cleanupImage(it.imagePage)
+            }
+            pageCache.clear()
+            // The wide-page mode may have changed: splits recorded under the old mode must not
+            // survive into the new one - the re-decoded pages record themselves again.
+            splitIndices.clear()
+
+            currentPage = (currentPage as? ViewerReaderPage)?.let { getPage(it.page, it.half) }
+                ?: (currentPage as? ViewerTransitionPage)?.let {
+                    getPage(it.prevChapter, it.nextChapter)
+                }
+
+            currentPage?.let { preloadPages(it) }
         }
 
-        config.imageFiltersChangedListener = {
-            val shaders = config.imageFilters
-            // Else an older, slower load could land last.
-            imageFiltersJob?.cancel()
-            imageFiltersJob = scope.launch { pager.state.imageFilters = loadFilters(shaders) }
-        }
-
-        config.tileFiltersChangedListener = {
-            val shaders = config.tileFilters
-            tileFiltersJob?.cancel()
-            tileFiltersJob = scope.launch { pager.state.tileFilters = loadFilters(shaders) }
-        }
+        viewerState.invalidate()
     }
 
     private var imageFiltersJob: Job? = null
@@ -925,15 +1067,19 @@ open class WebGpuViewer(
             deferredCleanup.forEach { it.cleanup() }
             deferredCleanup.clear()
             loneIndices.clear()
+            splitIndices.clear()
             chapterPreloadsInFlight.clear()
             lock.notifyAll()
         }
     }
 
-    override fun getView(): View = pager
+    @Composable
+    override fun Content(modifier: Modifier) {
+        ImageViewer(modifier = modifier.mouseWheelPaging(this), state = viewerState)
+    }
 
     private val cropBorders: Boolean
-        get() = if (isContinuous) config.imageCropBordersWebtoon else config.imageCropBorders
+        get() = if (isContinuous) longStrip.cropBorders else paged.page.cropBorders
 
     /**
      * Asks the loader for [page], after whatever it was asked for before; a request replaces
@@ -966,7 +1112,7 @@ open class WebGpuViewer(
         synchronized(lock) {
             if (pageInCache(page)) queueForDecode(page, prioritize = true)
         }
-        pager.state.invalidate()
+        viewerState.invalidate()
     }
 
     /** Downloads [page] if needed, then re-queues it for decode once ready. */
@@ -1038,7 +1184,7 @@ open class WebGpuViewer(
                         if (old is ProgressPage) {
                             page.imagePage = ErrorPage(this@WebGpuViewer, page, status.error)
                             cleanupImage(old)
-                            pager.state.invalidate()
+                            viewerState.invalidate()
                         }
                     }
                     if (pageInCache(page) && page.state == PageState.LOADING) {
@@ -1094,7 +1240,17 @@ open class WebGpuViewer(
             val started = SystemClock.uptimeMillis()
             var done = false
             try {
-                buildPage(page, ImageDecoder.open(input), streaming = false) { false }
+                if (!wideTransformEnabled) {
+                    // No wide-page switch on: the original straight stream, zero behaviour change.
+                    buildPage(page, ImageDecoder.open(input), streaming = false) { false }
+                } else {
+                    // Transforms work on Bitmaps, and a v17 frame is native pixels - it cannot be
+                    // rotated or cropped at the frame level. Read the whole file into a buffer
+                    // and transform the stream before decoding, like the standard holders do.
+                    val buffer = Buffer().readFrom(input)
+                    val source = processWidePage(page, buffer)
+                    buildPage(page, ImageDecoder.open(source.inputStream()), streaming = false) { false }
+                }
                 done = true
             } finally {
                 val ms = SystemClock.uptimeMillis() - started
@@ -1103,6 +1259,117 @@ open class WebGpuViewer(
                 }
             }
         }
+    }
+
+    /**
+     * Any wide-page transform switch on for this viewer. When all of them are off, pages take the
+     * direct stream path above and [processWidePage] never runs.
+     */
+    private val wideTransformEnabled: Boolean
+        get() = if (isContinuous) {
+            simpleLongStrip.page.dualPageRotateToFit || simpleLongStrip.page.dualPageSplit
+        } else {
+            simplePaged.autoAdaptWidePagesToPortrait || simplePaged.dualPageRotateToFit ||
+                simplePaged.dualPageSplit
+        }
+
+    /**
+     * Whether a [width] x [height] image is a wide page that [wideTransformEnabled] would change.
+     * Used by the streaming decode, which only knows the dimensions once a frame arrives.
+     */
+    private fun needsWideTransform(width: Int, height: Int): Boolean =
+        wideTransformEnabled && width > height
+
+    /**
+     * Whether the image in [source] is animated (more than one frame), from the decoder's header
+     * only - no pixels are decoded. `peek()` does not consume the stream, so the transform still
+     * reads the same bytes afterwards. A probe failure (bad header, unknown format) counts as
+     * still: the probe must never turn a decodable page into an undecodable one.
+     */
+    private fun isAnimated(source: BufferedSource): Boolean {
+        return try {
+            ImageDecoder.open(source.peek().inputStream()).use { dec -> dec.isAnimated }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Which half of a wide page [page] shows, in reading direction, honouring the invert switch. */
+    private fun splitSide(page: ViewerReaderPage, invert: Boolean): ImageUtil.Side {
+        var side = when {
+            !isReversed && page.half == 1 -> ImageUtil.Side.RIGHT
+            isReversed && page.half == 1 -> ImageUtil.Side.LEFT
+            !isReversed -> ImageUtil.Side.LEFT
+            else -> ImageUtil.Side.RIGHT
+        }
+        if (invert) {
+            side = when (side) {
+                ImageUtil.Side.RIGHT -> ImageUtil.Side.LEFT
+                ImageUtil.Side.LEFT -> ImageUtil.Side.RIGHT
+            }
+        }
+        return side
+    }
+
+    /** The dual-page rotate of [DualPageSettings.processPagedImage] / `processStripImage`. */
+    private fun rotateDualPage(imageSource: BufferedSource, settings: DualPageSettings): BufferedSource {
+        val isDoublePage = ImageUtil.isWideImage(imageSource)
+        return if (isDoublePage) {
+            val rotation = if (settings.dualPageRotateToFitInvert) -90f else 90f
+            ImageUtil.rotateImage(imageSource, rotation)
+        } else {
+            imageSource
+        }
+    }
+
+    /**
+     * The wide-page transform for one whole-file decode, in the same order and with the same
+     * conditions as the standard holders - `processPagedImage` for the paged viewer,
+     * `processStripImage` for the continuous one:
+     *
+     * - Animated wide pages return untouched, before any transform (Boss's call: the standard
+     *   reader transforms first and so flattens animations to stills; HQ skips the transform
+     *   and keeps them playing).
+     * - Paged: auto-adapt first (rotate 90° in mode 0, split into halves in mode 1), then dual
+     *   rotate, then dual split. A split page is recorded in [splitIndices] so `next`/`prev`
+     *   walk the half chain; `half == 1` is this viewer's equivalent of the standard `InsertPage`.
+     * - Continuous: no auto-adapt (rotating 90° would lay the figures down) - dual rotate, then
+     *   split-and-merge, which stacks the halves and needs no half chain.
+     *
+     * `isWideImage` only reads the header (`peek()`), and the rotate/split helpers decode the
+     * full Bitmap - the same cost the standard holders pay per transformed page.
+     */
+    private fun processWidePage(page: ViewerReaderPage, source: BufferedSource): BufferedSource {
+        if (ImageUtil.isWideImage(source) && isAnimated(source)) {
+            return source
+        }
+        if (isContinuous) {
+            val strip = simpleLongStrip.page
+            if (strip.dualPageRotateToFit) {
+                return rotateDualPage(source, strip)
+            }
+            if (strip.dualPageSplit && ImageUtil.isWideImage(source)) {
+                val upperSide = if (strip.dualPageInvert) ImageUtil.Side.LEFT else ImageUtil.Side.RIGHT
+                return ImageUtil.splitAndMerge(source, upperSide)
+            }
+            return source
+        }
+        val paged = simplePaged
+        if (paged.autoAdaptWidePagesToPortrait && ImageUtil.isWideImage(source)) {
+            if (paged.widePageFitMode == 0) {
+                return ImageUtil.rotateImage(source, 90f)
+            }
+            recordSplit(page.page)
+            return ImageUtil.splitInHalf(source, splitSide(page, paged.dualPageInvert))
+        }
+        if (paged.dualPageRotateToFit) {
+            return rotateDualPage(source, paged)
+        }
+        if (paged.dualPageSplit && (page.half == 1 || ImageUtil.isWideImage(source))) {
+            recordSplit(page.page)
+            return ImageUtil.splitInHalf(source, splitSide(page, paged.dualPageInvert))
+        }
+        return source
     }
 
     private fun pageName(page: ViewerReaderPage): String {
@@ -1178,7 +1445,7 @@ open class WebGpuViewer(
                         page.preview = null
                         page.imagePage = ErrorPage(this@WebGpuViewer, page, status.error)
                         cleanupImage(preview)
-                        pager.state.invalidate()
+                        viewerState.invalidate()
                     }
                     if (pageInCache(page) && !page.isDecoded && page.state == PageState.IDLE &&
                         page.page.status == Page.State.Ready
@@ -1240,7 +1507,7 @@ open class WebGpuViewer(
             }
         }
 
-        val backgroundColor = if (config.automaticBackground) null else readerBackgroundColor()
+        val backgroundColor = if (general.automaticBackground) null else readerBackgroundColor()
 
         // SDR only: HDR skips Image's tone mapping; a gain map may need float textures.
         var previewing = streaming && !dec.isHdr && dec.hdrKind != ImageDecoder.HdrKind.GAINMAP
@@ -1267,6 +1534,12 @@ open class WebGpuViewer(
         // Replaces the placeholder, then updates its texture in place.
         suspend fun showPartial(f: ImageDecoder.Frame) {
             if (!previewing || !f.changed) return
+            // A wide page that needs a transform must not preview untransformed: the preview
+            // would show the whole spread, then jump to a rotated / split page once decoded.
+            if (needsWideTransform(f.width, f.height)) {
+                previewing = false
+                return
+            }
             val shown = preview
             if (shown == null) {
                 val single = ImagePage.ImageSingle(
@@ -1290,7 +1563,7 @@ open class WebGpuViewer(
                         cleanupImage(old)
                         if (old.isOnScreen) single.fadeIn()
                         if (!isDualPageMode() && !applyWideZoomIfNeeded(single)) applyFitModeAnchor(single)
-                        pager.state.invalidate()
+                        viewerState.invalidate()
                     }
                 }
                 if (installed) preview = single else single.cleanup()
@@ -1305,7 +1578,7 @@ open class WebGpuViewer(
                 shown.image?.update(f.image, rect)
                 shown.invalidate()
                 // A spread's page isn't on screen itself.
-                pager.state.invalidate()
+                viewerState.invalidate()
             }
         }
 
@@ -1318,6 +1591,13 @@ open class WebGpuViewer(
         var orphan: Image? = null
         // Whole frames hold native pixels until closed, on every exit.
         try {
+            // Streaming only: a wide page that needs a transform must not install untransformed -
+            // the whole-file decode in decodeReaderPage re-decodes it transformed. Returning here
+            // leaves the state LOADING, so the load watcher / stream finally re-queues the page
+            // for that decode, exactly like a failed streaming decode. (An animated wide page
+            // takes the same detour: it gets no streaming preview, but its animation plays once
+            // the download finishes and processWidePage skips the transform for it.)
+            if (streaming && needsWideTransform(firstFrame.width, firstFrame.height)) return
             // Streamed, a still's end and gain map are only known once all is in.
             if (streaming) {
                 while (feed()) {
@@ -1445,7 +1725,7 @@ open class WebGpuViewer(
                         }
                     }
                     noteIfLone(page)
-                    pager.state.invalidate()
+                    viewerState.invalidate()
                 }
             }
         } finally {
@@ -1481,10 +1761,10 @@ open class WebGpuViewer(
     }
 
     private fun applyWideZoomIfNeeded(page: ImagePage.ImageSingle): Boolean {
-        if (!config.landscapeZoom) return false
+        if (!paged.page.landscapeZoom) return false
 
-        val screenW = pager.state.width
-        val screenH = pager.state.viewportHeight
+        val screenW = viewerState.width
+        val screenH = viewerState.viewportHeight
         if (screenW <= 0 || screenH <= 0) return false
 
         // don't zoom if it fits at original scale
@@ -1507,7 +1787,7 @@ open class WebGpuViewer(
             (aspectRatio > 2f * screenW.toFloat() / screenH)
         if (!isWide) return false
 
-        page.parent = pager.state
+        page.parent = viewerState
 
         // Half the image width fills the screen width.
         page.homeScale = screenW.toFloat() / (page.trimWidth / 2f)
@@ -1517,7 +1797,7 @@ open class WebGpuViewer(
         val minX = page.minX(page.homeScale)
         val maxX = page.maxX(page.homeScale)
 
-        page.x = when (config.imageZoomType) {
+        page.x = when (imageZoomType) {
             ZoomStartPosition.LEFT -> maxX
             ZoomStartPosition.RIGHT -> minX
             ZoomStartPosition.CENTER -> 0f
@@ -1529,28 +1809,34 @@ open class WebGpuViewer(
     }
 
     private fun applyFitModeAnchor(page: ImagePage.ImageSingle) {
-        val scaleType = config.imageScaleType
-        if (scaleType != 3 && scaleType != 4 && scaleType != 5) return
+        val scaleType = paged.page.imageScaleType
+        if (
+            scaleType != ReaderPreferences.ScaleType.FIT_WIDTH &&
+            scaleType != ReaderPreferences.ScaleType.FIT_HEIGHT &&
+            scaleType != ReaderPreferences.ScaleType.ORIGINAL_SIZE
+        ) {
+            return
+        }
 
-        val screenW = pager.state.width
-        val screenH = pager.state.viewportHeight
+        val screenW = viewerState.width
+        val screenH = viewerState.viewportHeight
         if (screenW <= 0 || screenH <= 0) return
 
         val w = page.trimWidth.toFloat()
         val h = page.trimHeight.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        page.parent = pager.state
+        page.parent = viewerState
 
         page.homeScale = when (scaleType) {
-            3 -> screenW / w
-            4 -> screenH / h
-            else -> 1f // original size
+            ReaderPreferences.ScaleType.FIT_WIDTH -> screenW / w
+            ReaderPreferences.ScaleType.FIT_HEIGHT -> screenH / h
+            else -> 1f
         }.coerceAtLeast(0.01f)
 
         page.scale = page.homeScale
 
-        if (scaleType == 5) { // original size
+        if (scaleType == ReaderPreferences.ScaleType.ORIGINAL_SIZE) {
             if (page.homeScale < page.minScale) {
                 page.minScale = page.homeScale
             }
@@ -1559,7 +1845,7 @@ open class WebGpuViewer(
         val minX = page.minX(page.homeScale)
         val maxX = page.maxX(page.homeScale)
 
-        page.x = when (config.imageZoomType) {
+        page.x = when (imageZoomType) {
             ZoomStartPosition.LEFT -> maxX
             ZoomStartPosition.RIGHT -> minX
             ZoomStartPosition.CENTER -> 0f
@@ -1632,7 +1918,28 @@ open class WebGpuViewer(
         }
     }
 
+    /**
+     * Near-end next-chapter preload, with the standard trackers' formula verbatim: once the
+     * current page is within [GeneralSettings.prefetchDistance] pages of the end of the current
+     * chapter, ask for the next chapter. `preload` itself is a no-op for a chapter already
+     * Loaded/Loading, so repeated calls while turning through the last pages are cheap.
+     * The HQ viewer has no tracker of its own - `preloadPages` below is the point every page
+     * turn funnels through, so the check hangs here. (The view model's `preloadNextChapterAfter`
+     * is the other, slower trigger: it waits until every page of the current chapter is Ready.)
+     */
+    private fun maybePreloadNextChapter(page: ViewerPage) {
+        val readerPage = (page as? ViewerReaderPage)?.page ?: return
+        val pages = readerPage.chapter.pages ?: return
+        val chapters = viewerChapters ?: return
+        if (readerPage.chapter != chapters.currChapter) return
+        val nextChapter = chapters.nextChapter ?: return
+        if (pages.size - readerPage.number < general.prefetchDistance) {
+            activity.requestPreloadChapter(nextChapter)
+        }
+    }
+
     protected fun preloadPages(page: ViewerPage) {
+        maybePreloadNextChapter(page)
         // page may be a stale copy - resolve the live cache entry.
         val key = pageKey(page)
         val cachedPage = synchronized(lock) { findInCache(key) } ?: return
@@ -1683,7 +1990,7 @@ open class WebGpuViewer(
         progressPage(anchor)?.let { activity.onPageSelected(it.page) }
         preloadPages(anchor)
 
-        pager.state.apply {
+        viewerState.apply {
             onPageChange = onPageChange@{ delta ->
                 // The viewer already showed the page at fetchPage(delta).
                 // We need to update currentPage to match that.
@@ -1789,34 +2096,29 @@ open class WebGpuViewer(
         if (direction != 0 && fromSpread != null) {
             animateTurn(direction, fromSpread)
         } else {
-            pager.state.invalidate()
+            viewerState.invalidate()
         }
     }
 
     /** How a [moveToPage] turn is shown. [direction] is 1 forward through the pages, -1 back. */
     protected open fun animateTurn(direction: Int, fromSpread: ImagePage) {
-        pager.state.transitionFromPage = fromSpread
-        pager.state.animatePageTurn(if (isReversed) direction else -direction)
+        viewerState.transitionFromPage = fromSpread
+        viewerState.animatePageTurn(if (isReversed) direction else -direction)
     }
 
-    // moveRight/moveLeft are screen directions, so a right-to-left book's next is to the left.
-    fun moveToNext() {
-        if (isReversed) moveLeft() else moveRight()
-    }
+    override fun moveForward() = if (isReversed) moveLeft() else moveRight()
 
-    fun moveToPrevious() {
-        if (isReversed) moveRight() else moveLeft()
-    }
+    override fun moveBackward() = if (isReversed) moveRight() else moveLeft()
 
     protected open fun moveRight() {
-        pager.state.getPage(0)?.let { page ->
-            if (config.navigateToPan) {
+        viewerState.getPage(0)?.let { page ->
+            if (paged.navigateToPan) {
                 val minX = page.minX(page.scale)
                 val maxX = page.maxX(page.scale)
                 // Where a running pan is headed, else where it sits.
                 val currentX = page.animationTargetX ?: page.x
 
-                val c = if (isVertical && config.imageZoomType == ZoomStartPosition.RIGHT) -1 else 1
+                val c = if (isVertical && imageZoomType == ZoomStartPosition.RIGHT) -1 else 1
                 val x = (currentX - c / page.scale).coerceIn(minX, maxX)
 
                 if (!currentX.closeTo(x)) {
@@ -1830,13 +2132,13 @@ open class WebGpuViewer(
     }
 
     protected open fun moveLeft() {
-        pager.state.getPage(0)?.let { page ->
-            if (config.navigateToPan) {
+        viewerState.getPage(0)?.let { page ->
+            if (paged.navigateToPan) {
                 val minX = page.minX(page.scale)
                 val maxX = page.maxX(page.scale)
                 val currentX = page.animationTargetX ?: page.x
 
-                val c = if (isVertical && config.imageZoomType == ZoomStartPosition.RIGHT) -1 else 1
+                val c = if (isVertical && imageZoomType == ZoomStartPosition.RIGHT) -1 else 1
                 val x = (currentX + c / page.scale).coerceIn(minX, maxX)
 
                 if (!currentX.closeTo(x)) {
@@ -1869,69 +2171,5 @@ open class WebGpuViewer(
     private fun navigateSpread(direction: Int) {
         val target = currentPage?.let { nextPage(it, direction) } ?: return
         moveToPage(target)
-    }
-
-    protected fun moveUp() {
-        moveToPrevious()
-    }
-
-    protected fun moveDown() {
-        moveToNext()
-    }
-
-    /**
-     * Called from the containing activity when a key [event] is received. It should return true
-     * if the event was handled, false otherwise.
-     */
-    override fun handleKeyEvent(event: KeyEvent): Boolean {
-        val isUp = event.action == KeyEvent.ACTION_UP
-        val ctrlPressed = event.metaState.and(KeyEvent.META_CTRL_ON) > 0
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (!config.volumeKeysEnabled || activity.viewModel.state.value.menuVisible) {
-                    return false
-                } else if (isUp) {
-                    if (!config.volumeKeysInverted) moveDown() else moveUp()
-                }
-            }
-
-            KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (!config.volumeKeysEnabled || activity.viewModel.state.value.menuVisible) {
-                    return false
-                } else if (isUp) {
-                    if (!config.volumeKeysInverted) moveUp() else moveDown()
-                }
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (isUp) if (ctrlPressed) moveToNext() else moveRight()
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (isUp) if (ctrlPressed) moveToPrevious() else moveLeft()
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (isUp) moveDown()
-            KeyEvent.KEYCODE_DPAD_UP -> if (isUp) moveUp()
-            KeyEvent.KEYCODE_PAGE_DOWN -> if (isUp) moveDown()
-            KeyEvent.KEYCODE_PAGE_UP -> if (isUp) moveUp()
-            KeyEvent.KEYCODE_MENU -> if (isUp) activity.toggleMenu()
-            else -> return false
-        }
-        return true
-    }
-
-    /**
-     * Called from the containing activity when a generic motion [event] is received. It should
-     * return true if the event was handled, false otherwise.
-     */
-    override fun handleGenericMotionEvent(event: MotionEvent): Boolean {
-        if (event.source and InputDevice.SOURCE_CLASS_POINTER != 0) {
-            when (event.action) {
-                MotionEvent.ACTION_SCROLL -> {
-                    if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) < 0.0f) {
-                        moveDown()
-                    } else {
-                        moveUp()
-                    }
-                    return true
-                }
-            }
-        }
-        return false
     }
 }

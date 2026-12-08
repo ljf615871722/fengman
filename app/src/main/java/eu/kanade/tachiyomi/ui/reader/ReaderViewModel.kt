@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.ui.reader
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.annotation.IntRange
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -48,7 +47,6 @@ import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
-import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.util.chapter.filterDownloaded
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
 import eu.kanade.tachiyomi.util.editCover
@@ -185,6 +183,35 @@ class ReaderViewModel(
         get() = savedState.get<Int>("scroll_offset") ?: 0
         set(value) {
             savedState["scroll_offset"] = value
+        }
+
+    /**
+     * V4.4: 高清连续竖屏的滚动位置，通过 SavedStateHandle 在进程重建后恢复 - 与
+     * [savedScrollOffset] 同款机制，只是连续阅读器按页内比例而不是像素偏移记：
+     * fractionWithinPage 是视口顶部在当前页内的比例，current/selectedPageIndex 是量
+     * 出该比例时视口顶部那页和进度上报那页（通常是相邻的两页，见
+     * WebGpuViewerContinuous.captureScrollPosition）。跨章切换时由 [loadNewChapter] 清掉。
+     */
+    var savedContinuousScroll: SavedContinuousScroll?
+        get() {
+            val documentY = savedState.get<Float>("continuous_scroll_doc_y") ?: return null
+            val fraction = savedState.get<Float>("continuous_scroll_fraction") ?: return null
+            val currentPageIndex = savedState.get<Int>("continuous_scroll_current_page") ?: return null
+            val selectedPageIndex = savedState.get<Int>("continuous_scroll_selected_page") ?: return null
+            return SavedContinuousScroll(documentY, fraction, currentPageIndex, selectedPageIndex)
+        }
+        set(value) {
+            if (value == null) {
+                savedState.remove<Float>("continuous_scroll_doc_y")
+                savedState.remove<Float>("continuous_scroll_fraction")
+                savedState.remove<Int>("continuous_scroll_current_page")
+                savedState.remove<Int>("continuous_scroll_selected_page")
+            } else {
+                savedState["continuous_scroll_doc_y"] = value.documentY
+                savedState["continuous_scroll_fraction"] = value.fractionWithinPage
+                savedState["continuous_scroll_current_page"] = value.currentPageIndex
+                savedState["continuous_scroll_selected_page"] = value.selectedPageIndex
+            }
         }
 
     /**
@@ -480,6 +507,7 @@ class ReaderViewModel(
         // V4.4: 跨章切换时清掉上一章的滚动偏移，避免把它误用到新章节；
         // 首次打开 / 进程重建走的是 init 里的 loadChapter，不经过这里，恢复值不受影响。
         savedScrollOffset = 0
+        savedContinuousScroll = null
 
         viewModelScope.launch(Dispatchers.IO) {
             logcat { "Loading ${chapter.chapter.url}" }
@@ -589,12 +617,6 @@ class ReaderViewModel(
             return
         }
         eventChannel.trySend(Event.ReloadViewerChapters)
-    }
-
-    fun onViewerLoaded(viewer: Viewer?) {
-        mutableState.update {
-            it.copy(viewer = viewer)
-        }
     }
 
     /**
@@ -986,10 +1008,6 @@ class ReaderViewModel(
         mutableState.update { it.copy(menuVisible = visible) }
     }
 
-    fun showLoadingDialog() {
-        mutableState.update { it.copy(dialog = Dialog.Loading) }
-    }
-
     fun openReadingModeSelectDialog() {
         mutableState.update { it.copy(dialog = Dialog.ReadingModeSelect) }
     }
@@ -1008,10 +1026,6 @@ class ReaderViewModel(
 
     fun closeDialog() {
         mutableState.update { it.copy(dialog = null) }
-    }
-
-    fun setBrightnessOverlayValue(value: Int) {
-        mutableState.update { it.copy(brightnessOverlayValue = value) }
     }
 
     /**
@@ -1176,14 +1190,8 @@ class ReaderViewModel(
         val bookmarked: Boolean = false,
         val isLoadingAdjacentChapter: Boolean = false,
         val currentPage: Int = -1,
-
-        /**
-         * Viewer used to display the pages (pager, webtoon, ...).
-         */
-        val viewer: Viewer? = null,
         val dialog: Dialog? = null,
         val menuVisible: Boolean = false,
-        @IntRange(from = -100, to = 100) val brightnessOverlayValue: Int = 0,
     ) {
         val currentChapter: ReaderChapter?
             get() = viewerChapters?.currChapter
@@ -1193,7 +1201,6 @@ class ReaderViewModel(
     }
 
     sealed interface Dialog {
-        data object Loading : Dialog
         data object Settings : Dialog
         data object ReadingModeSelect : Dialog
         data object OrientationModeSelect : Dialog
@@ -1213,3 +1220,15 @@ class ReaderViewModel(
 }
 
 private val PROGRESS_SAVE_DELAY = 2.seconds
+
+/**
+ * V4.4: 高清连续竖屏的滚动位置 - 见 [ReaderViewModel.savedContinuousScroll]。documentY 是
+ * 连续阅读器文档空间里的视口顶部（仅当页索引提示解析失败时回退用）；fractionWithinPage 是
+ * 视口顶部在 currentPageIndex 那页内的比例；selectedPageIndex 是进度上报的那页。
+ */
+data class SavedContinuousScroll(
+    val documentY: Float,
+    val fractionWithinPage: Float,
+    val currentPageIndex: Int,
+    val selectedPageIndex: Int,
+)

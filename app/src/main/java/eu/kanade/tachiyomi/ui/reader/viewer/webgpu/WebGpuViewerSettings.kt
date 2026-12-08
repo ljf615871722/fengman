@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +43,6 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import logcat.LogPriority
-import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Delete
@@ -65,28 +65,21 @@ import java.text.NumberFormat
 internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
     HeadingItem(MR.strings.pref_category_for_this_series)
     val manga by viewModel.mangaFlow.collectAsState()
-    val viewer by viewModel.viewerFlow.collectAsState()
 
     val readingMode = remember(manga) { ReadingMode.fromPreference(manga?.readingMode?.toInt()) }
     SettingsChipRow(MR.strings.pref_category_reading_mode) {
         ReadingMode.entries.map {
             FilterChip(
                 selected = it == readingMode,
-                onClick = { viewModel.onChangeReadingMode(it) },
+                onClick = { viewModel.setReadingMode(it) },
                 label = { Text(stringResource(it.stringRes)) },
             )
         }
     }
 
-    val default = LocalContext.current.appGraph.readerPreferences.defaultReadingMode.get()
-    val resolved = ReadingMode.fromPreference(
-        when {
-            readingMode == ReadingMode.DEFAULT -> default
-            else -> manga?.readingMode?.toInt() ?: default
-        },
-    )
+    val resolved by viewModel.readingMode.collectAsState()
+    val dualPageView by viewModel.preferences.dualPageView.collectAsState()
     if (resolved == ReadingMode.LEFT_TO_RIGHT || resolved == ReadingMode.RIGHT_TO_LEFT) {
-        val dualPageView by viewModel.preferences.dualPageView.collectAsState()
         SettingsChipRow(MR.strings.pref_dual_page_view) {
             ReaderPreferences.DualPageView.entries.map {
                 FilterChip(
@@ -130,6 +123,33 @@ internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
             label = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
             pref = viewModel.preferences.webtoonDisableZoomOut,
         )
+
+        // 双页拆分/旋转（全局偏好，与标准条漫设置同一份开关；高清连续阅读器也读它们）
+        val dualPageSplitWebtoon by viewModel.preferences.dualPageSplitWebtoon.collectAsState()
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_dual_page_split),
+            pref = viewModel.preferences.dualPageSplitWebtoon,
+        )
+
+        if (dualPageSplitWebtoon) {
+            CheckboxItem(
+                label = stringResource(MR.strings.pref_dual_page_invert),
+                pref = viewModel.preferences.dualPageInvertWebtoon,
+            )
+        }
+
+        val dualPageRotateToFitWebtoon by viewModel.preferences.dualPageRotateToFitWebtoon.collectAsState()
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_page_rotate),
+            pref = viewModel.preferences.dualPageRotateToFitWebtoon,
+        )
+
+        if (dualPageRotateToFitWebtoon) {
+            CheckboxItem(
+                label = stringResource(MR.strings.pref_page_rotate_invert),
+                pref = viewModel.preferences.dualPageRotateToFitInvertWebtoon,
+            )
+        }
     }
 
     val orientation = remember(manga) { ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt()) }
@@ -137,7 +157,7 @@ internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
         ReaderOrientation.entries.forEach {
             FilterChip(
                 selected = it == orientation,
-                onClick = { viewModel.onChangeOrientation(it) },
+                onClick = { viewModel.setOrientation(it) },
                 label = { Text(stringResource(it.stringRes)) },
             )
         }
@@ -145,7 +165,14 @@ internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
 
     HeadingItem(MR.strings.webgpu_viewer)
 
-    val isDual = (viewer as? WebGpuViewer)?.isDualPageMode() == true
+    // As the viewer decides it, with the activity's window in place of the viewer's size. Not the sheet's own window.
+    val configuration = LocalConfiguration.current
+    val isDual = resolved.type is ReadingMode.ViewerType.Pager &&
+        when (dualPageView) {
+            ReaderPreferences.DualPageView.NEVER -> false
+            ReaderPreferences.DualPageView.ALWAYS -> true
+            ReaderPreferences.DualPageView.WIDE -> configuration.screenWidthDp > configuration.screenHeightDp
+        }
 
     val navigationModePager by viewModel.preferences.navigationModePager.collectAsState()
     val pagerNavInverted by viewModel.preferences.pagerNavInverted.collectAsState()
@@ -227,6 +254,53 @@ internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
             label = stringResource(MR.strings.pref_disable_double_tap_gestures),
             pref = viewModel.preferences.disableDoubleTapGestures,
         )
+
+        // 宽图适配（全局偏好；只在页漫模式生效，连续阅读器不走这条）
+        val autoAdaptWidePagesToPortrait by viewModel.preferences.autoAdaptWidePagesToPortrait.collectAsState()
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_auto_adapt_wide_pages_portrait),
+            pref = viewModel.preferences.autoAdaptWidePagesToPortrait,
+        )
+
+        if (autoAdaptWidePagesToPortrait) {
+            val widePageFitMode by viewModel.preferences.widePageFitMode.collectAsState()
+            SettingsChipRow(MR.strings.pref_wide_page_fit_mode) {
+                listOf(MR.strings.wide_page_fit_rotate, MR.strings.wide_page_fit_split).forEachIndexed { index, res ->
+                    FilterChip(
+                        selected = widePageFitMode == index,
+                        onClick = { viewModel.preferences.widePageFitMode.set(index) },
+                        label = { Text(stringResource(res)) },
+                    )
+                }
+            }
+        }
+
+        // 双页拆分/旋转（全局偏好，与标准页漫设置同一份开关）
+        val dualPageSplitPaged by viewModel.preferences.dualPageSplitPaged.collectAsState()
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_dual_page_split),
+            pref = viewModel.preferences.dualPageSplitPaged,
+        )
+
+        if (dualPageSplitPaged) {
+            CheckboxItem(
+                label = stringResource(MR.strings.pref_dual_page_invert),
+                pref = viewModel.preferences.dualPageInvertPaged,
+            )
+        }
+
+        val dualPageRotateToFit by viewModel.preferences.dualPageRotateToFit.collectAsState()
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_page_rotate),
+            pref = viewModel.preferences.dualPageRotateToFit,
+        )
+
+        if (dualPageRotateToFit) {
+            CheckboxItem(
+                label = stringResource(MR.strings.pref_page_rotate_invert),
+                pref = viewModel.preferences.dualPageRotateToFitInvert,
+            )
+        }
 
         val transitionAnimation by viewModel.preferences.transitionAnimation.collectAsState()
         SettingsChipRow(MR.strings.pref_transition_animation) {

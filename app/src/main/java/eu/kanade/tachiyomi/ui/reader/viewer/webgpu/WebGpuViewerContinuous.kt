@@ -1,14 +1,21 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
-import ca.mpreg.webgpuviewer.ImageViewContinuous
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import ca.mpreg.webgpuviewer.viewer.ImagePage
+import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuous
+import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
+import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState.ContinuousPosition
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.SavedContinuousScroll
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelPaging
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
 class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = false) :
-    WebGpuViewer(activity, isReversed = false, isVertical = true, pager = ImageViewContinuous(activity)) {
+    WebGpuViewer(activity, isReversed = false, isVertical = true, viewerState = ImageViewerContinuousState()) {
 
     override val isContinuous: Boolean get() = true
 
@@ -19,7 +26,12 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
 
     override val cacheSize get() = 2 + 2 * max(4, state.pagesAbove + state.pagesBelow)
 
-    private val state get() = (pager as ImageViewContinuous).state
+    private val state get() = viewerState as ImageViewerContinuousState
+
+    @Composable
+    override fun Content(modifier: Modifier) {
+        ImageViewerContinuous(modifier = modifier.mouseWheelPaging(this), state = state)
+    }
 
     init {
         state.backgroundColor = readerBackgroundColor()
@@ -43,6 +55,10 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
             } else if (!first && (edgeChanged || pageChanged) && !activity.isScrollingThroughPages) {
                 scope.launch { activity.hideMenu() }
             }
+
+            // Record where the viewport is on every scroll frame, so a rotation or a process
+            // kill restores it - the standard webtoon viewer records its offset the same way.
+            scope.launch { captureScrollPosition() }
         }
     }
 
@@ -73,7 +89,64 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
         return (viewerPageFor(imagePage) as? ViewerReaderPage)?.page
     }
 
+    override fun setChapters(chapters: ViewerChapters) {
+        // Only the first set positions the reader; later ones (chapter changes) keep the page.
+        val firstSet = currentPage == null
+        super.setChapters(chapters)
+        if (!firstSet) return
+        if (!activity.viewModel.readerPreferences.saveScrollOffset.get()) return
+        val saved = activity.viewModel.savedContinuousScroll ?: return
+        val target = (currentPage as? ViewerReaderPage)?.page ?: return
+        // The target page is the last selected one; the saved position was measured on the page
+        // at the viewport's top, usually the one after it - so when the target is still the
+        // selected page, restore that far down it. When the target moved on (e.g. a mode switch
+        // after reading ahead in the pager), the saved page is stale: apply the fraction to the
+        // target instead, like the standard viewer applies its offset to the reopened page.
+        val hint = if (target.index == saved.selectedPageIndex) {
+            saved.currentPageIndex - saved.selectedPageIndex
+        } else {
+            0
+        }
+        state.restorePosition(
+            ContinuousPosition(
+                documentY = saved.documentY,
+                scale = state.scale,
+                offsetX = state.offsetX,
+                pageIndexHint = hint,
+                fractionWithinPage = saved.fractionWithinPage,
+            ),
+        )
+    }
+
+    /**
+     * Records where the viewport is, for [setChapters] to restore - the standard webtoon
+     * viewer records the top offset of the last fully visible item on every scroll (see
+     * WebtoonViewer.onScrolled), and restores it against the reopened page. The continuous
+     * state's savePosition measures the same thing as a fraction down the page at the
+     * viewport's top, plus the page it was measured on, so a restore after a mode switch
+     * (where the target page moved on) can still land on the right page.
+     */
+    private fun captureScrollPosition() {
+        if (!activity.viewModel.readerPreferences.saveScrollOffset.get()) return
+        val currentReader = (currentPage as? ViewerReaderPage)?.page ?: return
+        val position = state.savePosition()
+        // The page progress reports - the deepest fully read one - is usually the page above
+        // the viewport's top; keep both indices so the restore can tell them apart.
+        val selectedReader = lastReadThrough?.let { readerPageFor(it) }
+            ?.takeIf { it.chapter == currentReader.chapter }
+            ?: currentReader
+        activity.viewModel.savedContinuousScroll = SavedContinuousScroll(
+            documentY = position.documentY,
+            fractionWithinPage = position.fractionWithinPage,
+            currentPageIndex = currentReader.index,
+            selectedPageIndex = selectedReader.index,
+        )
+    }
+
     override fun destroy() {
+        // Last position first: the viewer is about to go away (mode switch, rotation), and the
+        // next one restores from this.
+        captureScrollPosition()
         state.onViewport = null
         lastReadThrough = null
         wasAtEdge = null
