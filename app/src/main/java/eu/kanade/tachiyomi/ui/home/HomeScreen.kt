@@ -918,7 +918,7 @@ private fun GlassBottomBarItem(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = tabIcon(tab, selected),
-                    contentDescription = tab.options.title,
+                    contentDescription = tab.options(selected).title,
                     modifier = Modifier.size(26.dp),
                     tint = contentColor,
                 )
@@ -934,7 +934,7 @@ private fun GlassBottomBarItem(
             }
             Spacer(Modifier.height(3.dp))
             Text(
-                text = tab.options.title,
+                text = tab.options(selected).title,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 ),
