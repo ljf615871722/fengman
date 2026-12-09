@@ -21,96 +21,89 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.manga.components.MangaCover
-import eu.kanade.presentation.util.Screen
-import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.MangaRoute
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.plus
 
 /**
- * P1: 作者页（Voyager Screen）。入口：详情页作者行、分组选择器行操作、
+ * P1: 作者页。入口：详情页作者行、分组选择器行操作、
  * 全局搜索的作者结果。点封面进详情页；返回回到上一屏。
  */
-class AuthorScreen(
-    private val author: String,
-) : Screen() {
+@Composable
+fun AuthorScreen(author: String) {
+    val navigator = LocalNavigator.current
+    val viewModel = assistedMetroViewModel<AuthorViewModel, AuthorViewModel.Factory> {
+        create(author = author)
+    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
-    @Composable
-    override fun Content() {
-        val navigator = LocalNavigator.currentOrThrow
-        val viewModel = assistedMetroViewModel<AuthorViewModel, AuthorViewModel.Factory> {
-            create(author = author)
+    Scaffold(
+        topBar = {
+            AppBar(
+                title = state.displayName,
+                navigateUp = navigator::pop,
+            )
+        },
+    ) { contentPadding ->
+        if (state.isLoading) {
+            LoadingScreen(Modifier.padding(contentPadding))
+            return@Scaffold
         }
-        val state by viewModel.state.collectAsStateWithLifecycle()
-
-        Scaffold(
-            topBar = {
-                AppBar(
-                    title = state.displayName,
-                    navigateUp = navigator::pop,
-                )
-            },
-        ) { contentPadding ->
-            if (state.isLoading) {
-                LoadingScreen(Modifier.padding(contentPadding))
-                return@Scaffold
+        if (state.works.isEmpty()) {
+            Text(
+                text = "这个作者在书架里还没有书",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding)
+                    .padding(20.dp),
+            )
+            return@Scaffold
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(128.dp),
+            contentPadding = contentPadding + PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                AuthorHeader(state = state)
             }
-            if (state.works.isEmpty()) {
-                Text(
-                    text = "这个作者在书架里还没有书",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(contentPadding)
-                        .padding(20.dp),
-                )
-                return@Scaffold
-            }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(128.dp),
-                contentPadding = contentPadding + PaddingValues(16.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
+            if (state.recent.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    AuthorHeader(state = state)
+                    SectionTitle(text = "最近阅读")
                 }
-                if (state.recent.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionTitle(text = "最近阅读")
-                    }
-                    items(state.recent, key = { "recent:${it.id}" }) { item ->
-                        WorkGridItem(
-                            item = item,
-                            onClick = { navigator.push(MangaScreen(item.manga.id)) },
-                        )
-                    }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    SectionTitle(text = "全部作品（${state.works.size}）")
-                }
-                items(state.works, key = { "work:${it.id}" }) { item ->
+                items(state.recent, key = { "recent:${it.id}" }) { item ->
                     WorkGridItem(
                         item = item,
-                        onClick = { navigator.push(MangaScreen(item.manga.id)) },
+                        onClick = { navigator.push(MangaRoute(item.manga.id)) },
                     )
                 }
-                if (state.sameTag.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionTitle(text = "同标签作品")
-                    }
-                    items(state.sameTag, key = { "sameTag:${it.id}" }) { item ->
-                        WorkGridItem(
-                            item = item,
-                            onClick = { navigator.push(MangaScreen(item.manga.id)) },
-                        )
-                    }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SectionTitle(text = "全部作品（${state.works.size}）")
+            }
+            items(state.works, key = { "work:${it.id}" }) { item ->
+                WorkGridItem(
+                    item = item,
+                    onClick = { navigator.push(MangaRoute(item.manga.id)) },
+                )
+            }
+            if (state.sameTag.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    SectionTitle(text = "同标签作品")
+                }
+                items(state.sameTag, key = { "sameTag:${it.id}" }) { item ->
+                    WorkGridItem(
+                        item = item,
+                        onClick = { navigator.push(MangaRoute(item.manga.id)) },
+                    )
                 }
             }
         }

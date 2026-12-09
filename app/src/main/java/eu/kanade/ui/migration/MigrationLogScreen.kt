@@ -26,8 +26,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
-import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -35,12 +33,18 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.MigrationResultState
-import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import mihon.core.navigation.LocalNavigator
 import tachiyomi.presentation.core.components.material.Scaffold
+
+// 迁移 Worker 用这个 tag 入队，日志页据此读取对应 WorkInfo
+const val MIGRATION_WORK_TAG = "migration_result"
+const val KEY_SUCCESS_COUNT = "migration_success_count"
+const val KEY_FAILED_COUNT = "migration_failed_count"
+const val KEY_FAILED_ENTRIES = "migration_failed_entries"
 
 /**
  * 迁移日志页：从 WorkInfo 读取迁移结果，展示成功/失败数量与失败条目列表。
@@ -48,39 +52,31 @@ import tachiyomi.presentation.core.components.material.Scaffold
  * 原工程的错误通知（LibraryUpdateNotifier.kt:155-176）只给外部 ACTION_VIEW 的日志 URI，
  * 本页把日志解析放在应用内，点击「查看详情」直接进入此页，不再跳出应用。
  * 顶层没有使用 combine（避免 Kotlin 1.11.0 的 5-flow 限制），只做单 flow 的 map。
+ *
+ * 注意：上游 c0d3aeae 没有这个文件（fork 独有），也无任何调用点 push 它；
+ * 此处只按移植约定把 Screen 改成 @Composable fun，未建 NavKey/路由——如需接线由 AppNavGraph 侧补。
  */
-class MigrationLogScreen : Screen() {
+@Composable
+fun MigrationLogScreen() {
+    val navigator = LocalNavigator.current
+    val viewModel = metroViewModel<MigrationLogViewModel>()
+    val state by viewModel.state.collectAsState()
 
-    companion object {
-        // 迁移 Worker 用这个 tag 入队，本页据此读取对应 WorkInfo
-        const val MIGRATION_WORK_TAG = "migration_result"
-        const val KEY_SUCCESS_COUNT = "migration_success_count"
-        const val KEY_FAILED_COUNT = "migration_failed_count"
-        const val KEY_FAILED_ENTRIES = "migration_failed_entries"
-    }
-
-    @Composable
-    override fun Content() {
-        val navigator = LocalNavigator.currentOrThrow
-        val viewModel = metroViewModel<MigrationLogViewModel>()
-        val state by viewModel.state.collectAsState()
-
-        Scaffold(
-            topBar = {
-                AppBar(
-                    title = "迁移日志",
-                    navigateUp = navigator::pop,
-                    scrollBehavior = it,
-                )
-            },
-        ) { contentPadding ->
-            MigrationLogContent(
-                state = state,
-                // 点击失败条目的重试按钮：回调参数为 mangaId，由集成方重新入队迁移
-                onRetry = { mangaId -> viewModel.retry(mangaId) },
-                contentPadding = contentPadding,
+    Scaffold(
+        topBar = {
+            AppBar(
+                title = "迁移日志",
+                navigateUp = navigator::pop,
+                scrollBehavior = it,
             )
-        }
+        },
+    ) { contentPadding ->
+        MigrationLogContent(
+            state = state,
+            // 点击失败条目的重试按钮：回调参数为 mangaId，由集成方重新入队迁移
+            onRetry = { mangaId -> viewModel.retry(mangaId) },
+            contentPadding = contentPadding,
+        )
     }
 }
 
@@ -186,7 +182,7 @@ class MigrationLogViewModel(
      * 只用一个 flow（getWorkInfosFlow），不做顶层 combine。
      */
     val state = workManager
-        .getWorkInfosFlow(WorkQuery.fromTags(listOf(MigrationLogScreen.MIGRATION_WORK_TAG)))
+        .getWorkInfosFlow(WorkQuery.fromTags(listOf(MIGRATION_WORK_TAG)))
         .map { infos ->
             // 取最近一条已结束的迁移任务；没有则给出空状态
             val finished = infos
@@ -197,9 +193,9 @@ class MigrationLogViewModel(
                 MigrationLogUiState()
             } else {
                 val data = finished.outputData
-                val success = data.getInt(MigrationLogScreen.KEY_SUCCESS_COUNT, 0)
-                val failed = data.getInt(MigrationLogScreen.KEY_FAILED_COUNT, 0)
-                val entries = data.getStringArray(MigrationLogScreen.KEY_FAILED_ENTRIES)
+                val success = data.getInt(KEY_SUCCESS_COUNT, 0)
+                val failed = data.getInt(KEY_FAILED_COUNT, 0)
+                val entries = data.getStringArray(KEY_FAILED_ENTRIES)
                     .orEmpty()
                     .mapNotNull(::parseFailedEntry)
                 MigrationLogUiState(
