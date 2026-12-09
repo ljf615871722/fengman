@@ -8,6 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import ca.mpreg.imagedecoder.ImageDecoder
 import ca.mpreg.webgpuviewer.closeTo
 import ca.mpreg.webgpuviewer.renderer.GainmapInput
@@ -2143,6 +2144,15 @@ open class WebGpuViewer(
      * ~1 px off full offset and never crosses. The job is stored in `viewerState.animationJob`
      * so a tap mid-turn cancels it, exactly as the library's own turn is cancelled.
      *
+     * Frame clock: the job MUST launch with a [MonotonicFrameClock] in context -
+     * [Animatable.animateTo] throws `IllegalStateException` without one. The viewer's own
+     * `scope` is a plain `MainScope()` (Dispatchers.Main, no clock), and the library's turn
+     * only works because it runs in the `ImageViewer` composable's `rememberCoroutineScope()`
+     * (the Recomposer's clock). So this launches with [AndroidUiDispatcher.Main], which
+     * carries the main thread's Choreographer-backed clock - the same frame source the
+     * Recomposer uses. Do not drop the context argument: plain `scope.launch` crashes on
+     * the first tap turn (4.6.39, `A MonotonicFrameClock is not available`).
+     *
      * Scope: programmatic turns only (tap zones, keyboard, moveToPage). Swipe turns keep the
      * library's spring - they start from the finger's release velocity, so they never had the
      * still-to-fast jump. Continuous mode is untouched (its [animateTurn] override calls
@@ -2154,7 +2164,7 @@ open class WebGpuViewer(
     private fun animatePageTurn(direction: Int) {
         viewerState.animationJob?.cancel()
         val id = ++turnId
-        viewerState.animationJob = scope.launch {
+        viewerState.animationJob = scope.launch(AndroidUiDispatcher.Main) {
             viewerState.pageOffset = direction * 0.999f
             viewerState.invalidate()
             try {
