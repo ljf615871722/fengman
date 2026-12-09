@@ -3,6 +3,9 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import ca.mpreg.imagedecoder.ImageDecoder
@@ -84,6 +87,9 @@ private const val STREAM_WAIT_MS = 1000L
 
 /** Least time between feeds, so a trickle of small reads decodes and uploads in batches. */
 private const val STREAM_BATCH_MS = 33L
+
+/** Page-turn animation length. Matches the old spring's settle time (~300 ms) so consecutive turns don't feel laggy; the easing, not the length, is what removes the abrupt start. */
+private const val PAGE_TURN_DURATION_MS = 350
 
 open class WebGpuViewer(
     val activity: ReaderActivity,
@@ -2111,7 +2117,65 @@ open class WebGpuViewer(
     /** How a [moveToPage] turn is shown. [direction] is 1 forward through the pages, -1 back. */
     protected open fun animateTurn(direction: Int, fromSpread: ImagePage) {
         viewerState.transitionFromPage = fromSpread
-        viewerState.animatePageTurn(if (isReversed) direction else -direction)
+        animatePageTurn(if (isReversed) direction else -direction)
+    }
+
+    // The library's turn guards transitionFromPage with its own counter; this is ours.
+    private var turnId = 0
+
+    /**
+     * App-side page-turn animation, replacing [ImageViewerState.animatePageTurn].
+     *
+     * The library's turn is final and hardcodes a `StiffnessMediumLow` spring: it starts at full
+     * displacement with zero velocity, so its acceleration is highest on the first frame - the eye
+     * reads "still, then suddenly fast" as a jump (the residual jump Boss reported on 4.6.38, after
+     * the crop-borders rehome fix). A [tween] with [FastOutSlowInEasing] instead eases in from
+     * rest and eases out into the landing, at about the same total time, so a turn starts gently
+     * and still arrives promptly. A softer spring was not chosen: a spring's acceleration is
+     * always highest at full displacement, so it would only make the same abrupt start slower,
+     * and its settle time is less predictable.
+     *
+     * Only public [viewerState] API is used, mirroring the library's own turn step by step
+     * (cancel the previous job, drive `pageOffset` to 0, clear `transitionFromPage` only if this
+     * turn is still the latest). One deliberate difference: the offset starts at 0.999 rather
+     * than exactly 1 - the public `pageOffset` setter reads exactly ±1 as a page crossing and
+     * would fire `onPageChange` a second time (the reader already moved the page); 0.999 is
+     * ~1 px off full offset and never crosses. The job is stored in `viewerState.animationJob`
+     * so a tap mid-turn cancels it, exactly as the library's own turn is cancelled.
+     *
+     * Scope: programmatic turns only (tap zones, keyboard, moveToPage). Swipe turns keep the
+     * library's spring - they start from the finger's release velocity, so they never had the
+     * still-to-fast jump. Continuous mode is untouched (its [animateTurn] override calls
+     * `animateSlideIn`, not this).
+     *
+     * NOTE (webgpuviewer 60): if the library ever opens `animatePageTurn` up, or the app moves
+     * past 60, re-check this against the library's turn - this duplicates its bookkeeping.
+     */
+    private fun animatePageTurn(direction: Int) {
+        viewerState.animationJob?.cancel()
+        val id = ++turnId
+        viewerState.animationJob = scope.launch {
+            viewerState.pageOffset = direction * 0.999f
+            viewerState.invalidate()
+            try {
+                Animatable(direction * 0.999f).animateTo(
+                    0f,
+                    animationSpec = tween(
+                        durationMillis = PAGE_TURN_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                ) {
+                    viewerState.pageOffset = value
+                    viewerState.invalidate()
+                }
+            } finally {
+                // Cancelled or not: only the latest turn may clear the "from" page.
+                if (turnId == id) viewerState.transitionFromPage = null
+            }
+            // Outside the try - a cancelled turn leaves the offset to its successor.
+            viewerState.pageOffset = 0f
+            viewerState.invalidate()
+        }
     }
 
     override fun moveForward() = if (isReversed) moveLeft() else moveRight()
