@@ -1671,6 +1671,14 @@ open class WebGpuViewer(
                 hdrHeadroom = hdrHeadroom,
                 gainmap = gainmap?.toInput(),
             ).also { orphan = it }
+            // Crop to the measured trim: with crop on, the page takes the trim's size
+            // and nothing outside it draws, so zooming out to the minimum never shows
+            // the borders again. Only takes effect when a trim was actually measured,
+            // which is exactly the trimColors condition above (cropBorders on, not
+            // animated, not dual-page) - so the switch keeps working and dual-page /
+            // animated pages are untouched. Set here, before any ImagePage is made from
+            // this image: a page already laid out keeps its size.
+            firstImage.crop = trimColors != null
             val firstDuration = firstFrame.duration
             firstFrame.close()
 
