@@ -1082,7 +1082,10 @@ open class WebGpuViewer(
 
     @Composable
     override fun Content(modifier: Modifier) {
-        ImageViewer(modifier = modifier.mouseWheelPaging(this), state = viewerState)
+        ImageViewer(
+            modifier = modifier.mouseWheelPaging(this).swipeSettlePaging(viewerState, scope),
+            state = viewerState,
+        )
     }
 
     private val cropBorders: Boolean
