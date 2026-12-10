@@ -62,11 +62,10 @@ internal fun LanguageBadge(
 internal fun LastUpdatedBadge(epochMillis: Long?) {
     if (epochMillis == null || epochMillis <= 0L) return
     // 相对时间文案（如“3小时前/昨天/日期”等）
-    // P0：元信息 11sp（labelSmall，下限），原来 bodySmall 12sp。
     Text(
         text = relativeTimeSpanString(epochMillis),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.bodySmall,
         maxLines = 1,
     )
 }

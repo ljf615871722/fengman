@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.home.frostedTopHighlight
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
@@ -56,12 +57,12 @@ fun GroupHeaderRow(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            // P0（2026-12-10 UI 改版）：组头改实色 surfaceContainerLow，
-            // 删掉 0.85 半透明 + 顶部高光的磨砂做法（浅色底上看不见，
-            // 吸顶标题也不需要玻璃）。上边距 16dp：与上组末行行距 8dp
-            // 合计 24dp 分组间距（DesignTokens.Spacing.sectionGap）。
-            .background(colors.surfaceContainerLow)
-            .padding(start = 4.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+            // Fork V4.7 (4.6.34): frosted group header — surface 0.85 + top
+            // highlight, same hand-drawn recipe as the bookshelf cards. No Haze:
+            // headers are sticky and numerous; per-header blur would cost scrolling.
+            .background(colors.surfaceContainerLow.copy(alpha = 0.85f))
+            .frostedTopHighlight()
+            .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
     ) {
         // 折叠箭头：44.dp 点击区。
         Row(
