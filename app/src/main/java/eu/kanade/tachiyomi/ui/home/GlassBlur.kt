@@ -142,6 +142,93 @@ fun Modifier.glassLiquid(
 }
 
 /**
+ * P0 试验（2026-12-10 UI 改版）：书架卡片用的强力 haze-glass。
+ * 调得比底栏胶囊更强：tint 0.55（与旧 glassBlur 的 surfaceAlpha 默认值一致）、
+ * 折射 1.0、色散 0.15、镜面 0.50、圆角 16dp（卡片半径）。
+ *
+ * 结论：不要把这个接进书架网格。按代码路径核过，它在卡片上看不见、还贵：
+ * 1. 卡片底下是整页平铺的米色 surface（tone 98 均匀底），折射在纯色上
+ *    本来就不可见——只有卡片边缘那一圈能蹭到邻格封面，中间全是平的。
+ * 2. 每张可见卡片都要单独采一次背景；2000 本的网格滚动时就是 V3.7
+ *    修好的卡顿原样回来（本文件 V3.9 注释 + CommonMangaItem V4.7 注释）。
+ * 3. 底栏胶囊能显出来，是因为它小、又压在滚动的封面上方——卡片不具备
+ *    这两个条件。所以卡片按定稿走实色 surfaceContainerLow，不做玻璃；
+ *    这个函数留着只做试验对照，不接任何调用方。
+ * 玻璃的升级走 [glassTopBarLiquid]（顶栏，单面、底下是滚动封面）。
+ */
+@OptIn(ExperimentalHazeApi::class)
+fun Modifier.glassCardStrong(
+    hazeState: HazeState,
+    tint: Color,
+    cornerRadius: Dp = 16.dp,
+): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return this.background(tint.copy(alpha = 0.78f), RoundedCornerShape(cornerRadius))
+    }
+    val shape = RoundedCornerShape(cornerRadius)
+    return this
+        .clip(shape)
+        .hazeGlass(
+            input = HazeInput.Sources(hazeState),
+            style = GlassStyle {
+                shape(shape)
+                optics(
+                    refractionStrength = 1.0f,
+                    refractionHeightFraction = 0.30f,
+                    refractionDisplacement = 24.dp,
+                    depth = 0.50f,
+                    blurRadius = 8.dp,
+                )
+                tint(tint.copy(alpha = 0.55f))
+                specularIntensity(0.50f)
+                chromaticAberrationStrength(0.15f)
+                alpha(1f)
+            },
+            performanceMode = HazePerformanceMode.Performance,
+        )
+}
+
+/**
+ * P0（2026-12-10 UI 改版）：顶栏用的 haze-glass，顶替 [glassTopBar] 的纯模糊。
+ * 顶栏是全宽单面，底下是滚动的封面（有细节可折），一次背景采样就够，
+ * 所以真折射在这里看得见、也不贵——和底栏胶囊 [glassLiquid] 同一套
+ * 已验证的管线。模糊 12dp（比胶囊的 4dp 深，顶栏标题要可读），
+ * 采样成本与原来 [glassTopBar] 的 Fixed(0.5f) 一致。
+ * Kyant backdrop 暂不引入：haze-glass 已能把顶栏玻璃做显，P0 不加新依赖；
+ * 以后想要更强折射再评估 Kyant。
+ */
+@OptIn(ExperimentalHazeApi::class)
+fun Modifier.glassTopBarLiquid(
+    hazeState: HazeState,
+    tint: Color,
+): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return this.background(tint.copy(alpha = 0.78f), RoundedCornerShape(0.dp))
+    }
+    val shape = RoundedCornerShape(0.dp)
+    return this
+        .clip(shape)
+        .hazeGlass(
+            input = HazeInput.Sources(hazeState),
+            style = GlassStyle {
+                shape(shape)
+                optics(
+                    refractionStrength = 0.85f,
+                    refractionHeightFraction = 0.25f,
+                    refractionDisplacement = 24.dp,
+                    depth = 0.35f,
+                    blurRadius = 12.dp,
+                )
+                tint(tint.copy(alpha = 0.45f))
+                specularIntensity(0.42f)
+                chromaticAberrationStrength(0.12f)
+                alpha(1f)
+            },
+            performanceMode = HazePerformanceMode.Fixed(0.5f),
+        )
+}
+
+/**
  * Selected-tab circular glass bump, drawn on top of the liquid-glass pill.
  * Mirrors BiliPai's drawLiquidSphereSurface look (center glow + sweep rim)
  * but deliberately does NOT nest another refraction sample, which would

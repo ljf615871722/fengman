@@ -7,7 +7,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.theme.DesignTokens
 import tachiyomi.presentation.core.components.FastScrollLazyVerticalGrid
 import tachiyomi.presentation.core.util.plus
 
@@ -19,11 +19,17 @@ internal fun LazyLibraryGrid(
     content: LazyGridScope.() -> Unit,
 ) {
     FastScrollLazyVerticalGrid(
-        columns = if (columns == 0) GridCells.Adaptive(128.dp) else GridCells.Fixed(columns),
+        // P0（2026-12-10 UI 改版）：列数 0（自动）时按 100dp 自适应——360dp 手机
+        // 上正好 3 列（DesignTokens.Grid.coverMinWidth 的推导），封面宽保持 ~100dp。
+        columns = if (columns == 0) GridCells.Adaptive(DesignTokens.Grid.coverMinWidth) else GridCells.Fixed(columns),
         modifier = modifier,
-        contentPadding = contentPadding + PaddingValues(8.dp),
-        verticalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridVerticalSpacer),
-        horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
+        // 屏幕边距 16dp（横向）；纵向 8dp，行距另由 verticalArrangement 给。
+        contentPadding = contentPadding + PaddingValues(
+            horizontal = DesignTokens.Spacing.screenMargin,
+            vertical = DesignTokens.Spacing.gridRowVertical,
+        ),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.Spacing.gridGutter),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Spacing.gridGutter),
         content = content,
     )
 }

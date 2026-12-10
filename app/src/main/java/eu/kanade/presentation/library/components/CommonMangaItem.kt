@@ -37,7 +37,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -45,8 +44,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.presentation.theme.DesignTokens
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
 import tachiyomi.i18n.MR
@@ -56,8 +55,11 @@ import tachiyomi.presentation.core.util.selectedBackground
 import tachiyomi.domain.manga.model.MangaCover as MangaCoverModel
 
 object CommonMangaItemDefaults {
-    val GridHorizontalSpacer = 4.dp
-    val GridVerticalSpacer = 4.dp
+    // P0（2026-12-10 UI 改版）：网格 gutter 12dp（DesignTokens.Spacing.gridGutter）。
+    // 本文件外的使用者（LazyLibraryGrid）已改走 DesignTokens；这里留着只为兼容，
+    // 值与 token 一致，不许再单独改。
+    val GridHorizontalSpacer = DesignTokens.Spacing.gridGutter
+    val GridVerticalSpacer = DesignTokens.Spacing.gridGutter
 
     @Suppress("ConstPropertyName")
     const val BrowseFavoriteCoverAlpha = 0.34f
@@ -102,6 +104,9 @@ fun MangaCompactGridItem(
                         .fillMaxWidth()
                         .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                     data = coverData,
+                    // P0：书架封面圆角 12dp（DesignTokens.Grid.coverRadius），
+                    // 只改书架网格；详情页等处的封面仍用 MangaCover 默认形状。
+                    shape = RoundedCornerShape(DesignTokens.Grid.coverRadius),
                 )
             },
             badgesStart = coverBadgeStart,
@@ -137,7 +142,8 @@ private fun BoxScope.CoverTextOverlay(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            // P0：底部圆角与卡片一致 16dp（原来 28dp）。
+            .clip(RoundedCornerShape(bottomStart = DesignTokens.Grid.cardRadius, bottomEnd = DesignTokens.Grid.cardRadius))
             .background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
@@ -187,6 +193,7 @@ private fun BoxScope.CoverTextOverlay(
 fun MangaComfortableGridItem(
     coverData: MangaCoverModel,
     title: String,
+    author: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     isSelected: Boolean = false,
@@ -209,6 +216,8 @@ fun MangaComfortableGridItem(
                             .fillMaxWidth()
                             .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                         data = coverData,
+                        // P0：书架封面圆角 12dp（DesignTokens.Grid.coverRadius）。
+                        shape = RoundedCornerShape(DesignTokens.Grid.coverRadius),
                     )
                 },
                 badgesStart = coverBadgeStart,
@@ -226,13 +235,26 @@ fun MangaComfortableGridItem(
                     }
                 },
             )
+            // P0：书名 14sp/500（AppTypography.titleSmall，最多 2 行），
+            // 封面 → 书名 4dp；作者 12sp（bodySmall，onSurfaceVariant，最多 1 行），
+            // 书名 → 作者 2dp。字号不再在 GridItemTitle 里写死。
             GridItemTitle(
-                modifier = Modifier.padding(4.dp),
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp),
                 title = title,
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
                 maxLines = titleMaxLines,
             )
+            if (!author.isNullOrBlank()) {
+                Text(
+                    text = author,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -291,11 +313,11 @@ private fun GridItemTitle(
     modifier: Modifier = Modifier,
     maxLines: Int = 2,
 ) {
+    // P0：字号不再写死——之前这里硬编码 12sp/18sp，把传进来的 titleSmall（14sp）
+    // 压成了 12sp。现在以传入的 style 为准（书架标题 14sp/500）。
     Text(
         modifier = modifier,
         text = title,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
         minLines = minLines,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
@@ -328,24 +350,16 @@ private fun GridItemSelectable(
     Box(
         modifier = modifier
             .scale(scale)
-            // Fork V4.6.18：封面卡片 24dp -> 28dp，加 8dp 柔和阴影 + 1dp 细描边。
-            .shadow(8.dp, RoundedCornerShape(28.dp))
-            .clip(RoundedCornerShape(28.dp))
-            // Fork V4.6.20：卡片加 surface 底色。之前卡片是透明的，阴影的灰色会从标题区
-            // 这种透明地方透出来，标题那条就显得像贴了个白块；有了底色整张卡片一个颜色。
-            // Fork V4.7：磨砂卡片 — 表面改半透明（0.85）+ 顶部高光（白 @ 0.10 向下淡出）。
-            // 不用 Haze：卡片随内容滚动，每张卡跑模糊会成倍增加采样成本，把 V3.7 修好
-            // 的滚动卡顿带回来（BiliPai 同款做法，GlassBlur.kt 的注释也这么说）。
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-            .drawBehind {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = 0.10f),
-                        0.35f to Color.Transparent,
-                    ),
-                )
-            }
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
+            // P0（2026-12-10 UI 改版）：卡片改实色，不做玻璃。
+            // 原来：28dp 圆角 + 8dp 阴影 + surface 0.85 半透明 + 顶部白高光
+            // （手绘磨砂），浅色底上看不见玻璃，只剩一块平灰。
+            // 现在：16dp 圆角（DesignTokens.Grid.cardRadius）+ 实色
+            // surfaceContainerLow（比页面高/低半档，靠色阶分层，不靠阴影）+
+            // 1dp 细描边；阴影和高光都删掉。按压缩放 0.97 保留（Iris 实测大元素值）。
+            // 玻璃只留顶栏和弹层（见 GlassBlur.kt 的 glassCardStrong 试验结论）。
+            .clip(RoundedCornerShape(DesignTokens.Grid.cardRadius))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(DesignTokens.Grid.cardRadius))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,

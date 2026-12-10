@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import eu.kanade.tachiyomi.ui.home.LocalGlassHazeState
-import eu.kanade.tachiyomi.ui.home.glassTopBar
+import eu.kanade.tachiyomi.ui.home.glassTopBarLiquid
 import kotlinx.coroutines.flow.drop
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
@@ -146,17 +146,16 @@ fun AppBar(
 ) {
     // Fork V4.7: glass top bar. The state may come from the hazeState parameter
     // or from LocalGlassHazeState (provided by HomeScreen for the 4 home tabs).
-    // With a state the bar blurs content scrolling underneath it using the full
-    // glassTopBar recipe (24dp frosted blur + surface tint + readability scrim,
-    // fallbackColorEffect covers the V4.1 "content showing through" concern);
-    // without one it keeps the V4.1 opaque surfaceContainerLow bar. The overflow
-    // menu stays opaque (V4.6.20 decision, untouched).
+    // P0 (2026-12-10 UI 改版): glassTopBarLiquid — haze-glass 真折射，顶替原来
+    // 只有模糊的 glassTopBar。顶栏是全宽单面、底下是滚动封面，折射看得见、
+    // 一次采样，不加新依赖（Kyant 暂不引入）。没有 state 时仍走 V4.1 的
+    // 不透明 surfaceContainerLow 顶栏。溢出菜单保持不透明（V4.6.20 决定，不动）。
     val effectiveHazeState = hazeState ?: LocalGlassHazeState.current
     val surfaceColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceContainerLow
     Column(
         modifier = modifier.then(
             if (effectiveHazeState != null) {
-                Modifier.glassTopBar(effectiveHazeState, tint = surfaceColor)
+                Modifier.glassTopBarLiquid(effectiveHazeState, tint = surfaceColor)
             } else {
                 Modifier.background(surfaceColor)
             },

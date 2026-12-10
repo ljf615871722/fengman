@@ -1,6 +1,7 @@
 package eu.kanade.presentation.library.components
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.core.preference.PreferenceMutableState
+import eu.kanade.presentation.theme.DesignTokens
 import eu.kanade.tachiyomi.ui.library.LibraryGroup
 import eu.kanade.tachiyomi.ui.library.LibraryGroupLayout
 import eu.kanade.tachiyomi.ui.library.LibraryItem
@@ -317,13 +319,19 @@ fun LibraryDynamicContent(
                                 val showTitle = displayMode is LibraryDisplayMode.CompactGrid
                                 chunked(items, count).forEachIndexed { rowIndex, row ->
                                     item(key = "grid:${group.key}:$rowIndex") {
+                                        // P0：边距 16dp、列距 12dp、行上下各 8dp（行距 16dp），
+                                        // 全部走 DesignTokens，不再用每格 padding(4.dp) 拼。
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 8.dp),
+                                                .padding(
+                                                    horizontal = DesignTokens.Spacing.screenMargin,
+                                                    vertical = DesignTokens.Spacing.gridRowVertical,
+                                                ),
+                                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Spacing.gridGutter),
                                         ) {
                                             row.forEach { libraryItem ->
-                                                Box(modifier = Modifier.weight(1f).padding(4.dp)) {
+                                                Box(modifier = Modifier.weight(1f)) {
                                                     LibraryGridMangaItem(
                                                         libraryItem = libraryItem,
                                                         showTitle = showTitle,
@@ -338,7 +346,7 @@ fun LibraryDynamicContent(
                                             }
                                             // 不满一行补空占位格，避免末尾单个封面被 weight 撑满整行
                                             repeat(count - row.size) {
-                                                Box(modifier = Modifier.weight(1f).padding(4.dp))
+                                                Box(modifier = Modifier.weight(1f))
                                             }
                                         }
                                     }
@@ -348,13 +356,18 @@ fun LibraryDynamicContent(
                                 val count = if (columns == 0) 3 else columns.coerceAtLeast(1)
                                 chunked(items, count).forEachIndexed { rowIndex, row ->
                                     item(key = "grid:${group.key}:$rowIndex") {
+                                        // P0：同上，边距 16dp、列距 12dp、行上下各 8dp。
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 8.dp),
+                                                .padding(
+                                                    horizontal = DesignTokens.Spacing.screenMargin,
+                                                    vertical = DesignTokens.Spacing.gridRowVertical,
+                                                ),
+                                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Spacing.gridGutter),
                                         ) {
                                             row.forEach { libraryItem ->
-                                                Box(modifier = Modifier.weight(1f).padding(4.dp)) {
+                                                Box(modifier = Modifier.weight(1f)) {
                                                     LibraryGridMangaItem(
                                                         libraryItem = libraryItem,
                                                         showTitle = true,
@@ -369,7 +382,7 @@ fun LibraryDynamicContent(
                                             }
                                             // 不满一行补空占位格，避免末尾单个封面被 weight 撑满整行
                                             repeat(count - row.size) {
-                                                Box(modifier = Modifier.weight(1f).padding(4.dp))
+                                                Box(modifier = Modifier.weight(1f))
                                             }
                                         }
                                     }
@@ -482,6 +495,8 @@ private fun LibraryGridMangaItem(
         MangaComfortableGridItem(
             isSelected = manga.id in selection,
             title = manga.title,
+            // P0：作者行 12sp（bodySmall），与书名拉开层级。
+            author = manga.author,
             coverData = coverData,
             coverBadgeStart = badgesStart,
             coverBadgeEnd = badgesEnd,

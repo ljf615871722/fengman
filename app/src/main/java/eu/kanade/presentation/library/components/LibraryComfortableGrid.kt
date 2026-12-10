@@ -36,6 +36,8 @@ internal fun LibraryComfortableGrid(
             MangaComfortableGridItem(
                 isSelected = manga.id in selection,
                 title = manga.title,
+                // P0：作者行 12sp（bodySmall），与书名拉开层级。
+                author = manga.author,
                 coverData = MangaCover(
                     mangaId = manga.id,
                     sourceId = manga.source,
