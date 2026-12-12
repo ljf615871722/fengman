@@ -2,31 +2,23 @@ package eu.kanade.tachiyomi.ui.reader.translate
 
 import android.graphics.Bitmap
 import android.graphics.Rect
-import com.google.android.gms.tasks.Task
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** 一块译好的文字：位置（原图像素坐标）+ 原文 + 译文。 */
+/** 一块译好的文字：位置（原图像素坐标，气泡整体包围盒）+ 原文 + 译文。 */
 data class TranslatedBlock(
     val rect: Rect,
     val originalText: String,
     val translatedText: String,
-    /** OCR 平均置信度 0..1；0 表示 ML Kit 没给。 */
+    /** OCR 平均置信度 0..1；0 表示引擎没给。 */
     val confidence: Float,
 )
 
@@ -44,32 +36,28 @@ sealed interface PageTranslationResult {
 }
 
 /**
- * 日漫一页的本地翻译管线（P0）：ML Kit 日文 OCR → 文本行聚类成气泡块 →
- * [TranslationEngine] 逐块翻译。嵌字渲染在 [TranslatedPageRenderer]。
+ * 日漫一页的本地翻译管线：OCR（[PpOcrMangaEngine] 漫画专用，失败回退
+ * [MlKitOcrEngine]）→ 行过滤/聚类成气泡块 → [TranslationEngine] 逐块翻译。
+ * 嵌字渲染在 [TranslatedPageRenderer]。
  *
- * OCR 用打包版 com.google.mlkit:text-recognition-japanese（模型在 APK 里，
- * 约 +4MB，开箱离线）；翻译模型仍按需 Wi-Fi 下载（见 MlKitTranslationEngine）。
- *
- * 聚类是启发式：同方向（竖排/横排）、位置相邻的行合并成一块；
- * 竖排块内按列从右往左拼（日漫阅读顺序），横排按行从上往下拼。
- * 低置信度行、纯拟声词（短片假名串）直接丢弃，不盖框——宁缺毋滥，
- * 乱码框比不翻更难看。
+ * 聚类（2026-12-12 Boss 真机反馈后重做）：P0 把竖排多列逐列翻、顺序碎。
+ * 现在同一气泡的竖排多列先按右→左合并成完整一句再翻译；横排上→下。
+ * 合并判据按列宽/行高相对量算，不用绝对像素，适应不同分辨率页面。
+ * 低置信度行、纯拟声词（短片假名串）丢弃，不盖框——宁缺毋滥。
  */
 @Inject
 @SingleIn(AppScope::class)
 class MangaPageTranslator(
     private val engine: TranslationEngine,
+    private val mangaOcr: PpOcrMangaEngine,
+    private val mlKitOcr: MlKitOcrEngine,
 ) {
-
-    private val recognizer: TextRecognizer by lazy {
-        TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
-    }
 
     suspend fun translatePage(bitmap: Bitmap): PageTranslationResult {
         if (!engine.ensureModel()) return PageTranslationResult.ModelNotReady
         return try {
-            val ocrText = recognizer.process(InputImage.fromBitmap(bitmap, 0)).awaitTask()
-            val clusters = clusterLines(extractLines(ocrText))
+            val lines = recognizeWithFallback(bitmap)
+            val clusters = clusterLines(filterLines(lines))
             if (clusters.isEmpty()) return PageTranslationResult.NoTextFound
             val translations = engine.translate(clusters.map { it.text })
             val blocks = clusters.mapIndexed { index, cluster ->
@@ -87,18 +75,21 @@ class MangaPageTranslator(
         }
     }
 
+    /** 漫画 OCR 优先；抛异常（模型加载/ORT 失败）时回退 ML Kit，不整页失败。 */
+    private suspend fun recognizeWithFallback(bitmap: Bitmap): List<OcrLine> {
+        return try {
+            mangaOcr.recognize(bitmap)
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Manga OCR failed, falling back to ML Kit OCR" }
+            mlKitOcr.recognize(bitmap)
+        }
+    }
+
     /** 模型状态透传给设置页。 */
     suspend fun modelState(): TranslationEngine.ModelState = engine.modelState()
 
     /** 设置页点"下载模型"时调用。 */
     suspend fun downloadModel(): Boolean = withContext(Dispatchers.IO) { engine.ensureModel() }
-
-    private data class OcrLine(
-        val text: String,
-        val rect: Rect,
-        val confidence: Float,
-        val vertical: Boolean,
-    )
 
     private data class Cluster(
         val text: String,
@@ -106,31 +97,38 @@ class MangaPageTranslator(
         val confidence: Float,
     )
 
-    private fun extractLines(ocrText: Text): List<OcrLine> {
-        val lines = mutableListOf<OcrLine>()
-        for (block in ocrText.textBlocks) {
-            for (line in block.lines) {
-                val rect = line.boundingBox ?: continue
-                val text = line.text.trim()
-                if (text.isEmpty()) continue
-                // 置信度 0 = ML Kit 没给（旧 Play 服务），不据此丢弃；给了且太低才丢。
-                if (line.confidence in 0.01f..MIN_CONFIDENCE) continue
-                if (!text.any { it.isJapanese() }) continue
-                if (isLikelySoundEffect(text)) continue
-                lines += OcrLine(
-                    text = text,
-                    rect = Rect(rect),
-                    confidence = line.confidence,
-                    vertical = rect.height() > rect.width() * VERTICAL_RATIO,
-                )
-            }
+    private fun filterLines(lines: List<OcrLine>): List<OcrLine> {
+        val kept = lines.filter { line ->
+            val text = line.text.trim()
+            text.isNotEmpty() &&
+                // 置信度 0 = 引擎没给，不据此丢弃；给了且太低才丢。
+                line.confidence !in 0.01f..MIN_CONFIDENCE &&
+                text.any { it.isJapanese() } &&
+                !isLikelySoundEffect(text)
         }
-        return lines
+        // 去重：两个框高度重叠（IoU>0.5）时留置信度高的，防检测双框叠字。
+        val sorted = kept.sortedByDescending { it.confidence }
+        val result = mutableListOf<OcrLine>()
+        for (line in sorted) {
+            if (result.none { iou(it.rect, line.rect) > 0.5f }) result += line
+        }
+        return result
+    }
+
+    private fun iou(a: Rect, b: Rect): Float {
+        val inter = Rect(a)
+        if (!inter.intersect(b)) return 0f
+        val interArea = inter.width().toFloat() * inter.height()
+        val unionArea = a.width().toFloat() * a.height() + b.width().toFloat() * b.height() - interArea
+        return if (unionArea > 0) interArea / unionArea else 0f
     }
 
     /**
-     * 相邻同方向行合并成块（并查集）：两行矩形各外扩半个行高后相交，
-     * 且方向一致，就认为在同一个气泡里。
+     * 相邻同方向行合并成气泡块（并查集）。
+     *
+     * 竖排两列合并条件：列间距 ≤ 1.6 倍平均列宽，且纵向重叠 ≥ 较短列的 25%
+     * （或一列的纵向中心落在另一列纵向范围内——短列/碎列贴长列的情况）。
+     * 横排同理转置。方向不同的行不合并（旁白框和气泡不会粘一起）。
      */
     private fun clusterLines(lines: List<OcrLine>): List<Cluster> {
         if (lines.isEmpty()) return emptyList()
@@ -151,9 +149,7 @@ class MangaPageTranslator(
                 val a = lines[i]
                 val b = lines[j]
                 if (a.vertical != b.vertical) continue
-                if (expandedIntersects(a.rect, b.rect)) {
-                    parent[find(i)] = find(j)
-                }
+                if (sameBubble(a, b)) parent[find(i)] = find(j)
             }
         }
         return lines.indices
@@ -162,15 +158,21 @@ class MangaPageTranslator(
             .map { indices ->
                 val group = indices.map { lines[it] }
                 val ordered = if (group.first().vertical) {
-                    // 竖排：列从右往左读。
-                    group.sortedByDescending { it.rect.centerX() }
+                    // 竖排：列从右往左读；同列碎片（x 接近）按上→下。
+                    group.sortedWith(
+                        compareByDescending<OcrLine> { it.rect.centerX() }
+                            .thenBy { it.rect.top },
+                    )
                 } else {
-                    group.sortedBy { it.rect.top }
+                    group.sortedWith(
+                        compareBy<OcrLine> { it.rect.centerY() }
+                            .thenBy { it.rect.left },
+                    )
                 }
                 val rect = Rect(ordered.first().rect)
                 ordered.drop(1).forEach { rect.union(it.rect) }
                 Cluster(
-                    text = ordered.joinToString("") { it.text },
+                    text = ordered.joinToString("") { it.text.trim() },
                     rect = rect,
                     confidence = group.map { it.confidence }.average().toFloat(),
                 )
@@ -179,37 +181,44 @@ class MangaPageTranslator(
             .take(MAX_BLOCKS)
     }
 
-    private fun expandedIntersects(a: Rect, b: Rect): Boolean {
-        val padA = max(a.width(), a.height()) / 2
-        val padB = max(b.width(), b.height()) / 2
-        val pad = min(padA, padB).coerceAtLeast(8)
-        return Rect(a).apply { inset(-pad, -pad) }.intersect(Rect(b).apply { inset(-pad, -pad) })
+    private fun sameBubble(a: OcrLine, b: OcrLine): Boolean {
+        return if (a.vertical) {
+            val gapX = max(0, max(a.rect.left, b.rect.left) - min(a.rect.right, b.rect.right))
+            val avgColWidth = (a.rect.width() + b.rect.width()) / 2f
+            val overlapY = min(a.rect.bottom, b.rect.bottom) - max(a.rect.top, b.rect.top)
+            val minHeight = min(a.rect.height(), b.rect.height())
+            gapX <= avgColWidth * COLUMN_GAP_RATIO &&
+                (overlapY >= minHeight * OVERLAP_RATIO ||
+                    centerInside(a.rect.centerY(), b.rect.top, b.rect.bottom) ||
+                    centerInside(b.rect.centerY(), a.rect.top, a.rect.bottom))
+        } else {
+            val gapY = max(0, max(a.rect.top, b.rect.top) - min(a.rect.bottom, b.rect.bottom))
+            val avgRowHeight = (a.rect.height() + b.rect.height()) / 2f
+            val overlapX = min(a.rect.right, b.rect.right) - max(a.rect.left, b.rect.left)
+            val minWidth = min(a.rect.width(), b.rect.width())
+            gapY <= avgRowHeight * COLUMN_GAP_RATIO &&
+                (overlapX >= minWidth * OVERLAP_RATIO ||
+                    centerInside(a.rect.centerX(), b.rect.left, b.rect.right) ||
+                    centerInside(b.rect.centerX(), a.rect.left, a.rect.right))
+        }
     }
+
+    private fun centerInside(center: Int, start: Int, end: Int): Boolean =
+        center in start..end || abs(center - (start + end) / 2) <= (end - start) / 2
 
     private fun Char.isJapanese(): Boolean =
         this in '\u3040'..'\u30FF' || this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
 
-    /** 纯短片假名串多半是拟声词（ドクン、バン之类），P0 不翻不盖。 */
+    /** 纯短片假名串多半是拟声词（ドクン、バン之类），不翻不盖。 */
     private fun isLikelySoundEffect(text: String): Boolean {
         val cleaned = text.filterNot { it in "…・！？!?ー〜~" }
         return cleaned.length in 1..5 && cleaned.all { it in '\u30A0'..'\u30FF' }
     }
 
-    private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
-        addOnSuccessListener { result ->
-            if (cont.isActive) cont.resume(result)
-        }
-        addOnFailureListener { e ->
-            if (cont.isActive) cont.resumeWithException(e)
-        }
-        addOnCanceledListener {
-            if (cont.isActive) cont.cancel()
-        }
-    }
-
     private companion object {
         const val MIN_CONFIDENCE = 0.5f
-        const val VERTICAL_RATIO = 1.2f
         const val MAX_BLOCKS = 40
+        const val COLUMN_GAP_RATIO = 1.6f
+        const val OVERLAP_RATIO = 0.25f
     }
 }

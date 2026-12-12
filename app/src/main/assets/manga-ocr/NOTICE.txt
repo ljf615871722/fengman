@@ -1,0 +1,5 @@
+Manga OCR models in this directory (manga_det_fp16.onnx, manga_rec_fp16.onnx,
+ppocrv6_dict.txt) are from Kellenok/PP-OCRv6_manga (Hugging Face),
+fine-tuned from PaddlePaddle PP-OCRv6, licensed under Apache License 2.0.
+https://huggingface.co/Kellenok/PP-OCRv6_manga
+https://www.apache.org/licenses/LICENSE-2.0

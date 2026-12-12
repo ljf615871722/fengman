@@ -64,6 +64,7 @@ mlkit-text-recognition-japanese = "16.0.1"
 mlkit-translate = "17.0.3"
 mockk = "1.14.11"
 moko-resources = "0.26.4"
+onnxruntime = "1.32.0"
 okhttp = "5.5.1"
 okio = "3.18.2"
 photoView = "2.3.0"
@@ -186,6 +187,7 @@ mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkit-
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 moko-resources = { module = "dev.icerock.moko:resources", version.ref = "moko-resources" }
 natural-comparator = { module = "com.github.gpanther:java-nat-sort", version = "natural-comparator-1.1" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 okhttp-brotli = { module = "com.squareup.okhttp3:okhttp-brotli", version.ref = "okhttp" }
 okhttp-core = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-dnsOverHttps = { module = "com.squareup.okhttp3:okhttp-dnsoverhttps", version.ref = "okhttp" }

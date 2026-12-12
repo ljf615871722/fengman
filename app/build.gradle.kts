@@ -37,8 +37,8 @@ android {
     defaultConfig {
         applicationId = "app.mihon"
 
-        versionCode = 88
-        versionName = "4.6.46"
+        versionCode = 89
+        versionName = "4.6.47"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
@@ -297,7 +297,9 @@ dependencies {
     implementation(libs.image.decoder)
 
     implementation(libs.webgpuviewer)
-    // 日漫本地翻译 P0：ML Kit 日文 OCR（打包版）+ 端侧翻译（模型按需下载）
+    // 日漫本地翻译：漫画专用 OCR（PP-OCRv6_manga，ONNX 模型在 assets/manga-ocr）
+    // + ML Kit 日文 OCR（兜底）+ ML Kit 端侧翻译（模型按需下载）
+    implementation(libs.onnxruntime.android)
     implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.mlkit.translate)
 
