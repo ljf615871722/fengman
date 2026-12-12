@@ -1024,4 +1024,20 @@
     <string name="action_author_list_view">分组列表</string>
     <string name="action_single_column_view">单列视图</string>
     <string name="action_group_filter">组内筛选</string>
+    <!-- 4.6.45: 补齐 15 条未翻译字符串 -->
+    <string name="pref_enable_chapter_name_hash_details">为章节名添加唯一的哈希后缀，避免命名冲突。关闭后，同名章节将无法下载。</string>
+    <string name="ext_not_loaded_details">未加载的原因</string>
+    <string name="pref_load_ahead_only_over_wifi">仅在 Wi-Fi 下提前加载</string>
+    <string name="pref_load_ahead_only_over_wifi_summary">只加载当前页附近的页面，节省移动数据流量</string>
+    <string name="pref_image_filters">图像滤镜</string>
+    <string name="pref_tile_filters">切片滤镜</string>
+    <string name="pref_disable_double_tap_gestures">禁用双击手势</string>
+    <string name="action_add_shader">添加着色器</string>
+    <string name="image_filter_invalid">无法添加着色器</string>
+    <string name="pref_redact_sensitive_headers">隐藏敏感请求头</string>
+    <string name="pref_redact_sensitive_headers_summary">隐藏日志中的某些敏感值。与他人分享日志时请保持开启，以保障安全。</string>
+    <string name="update_check_skip">跳过此版本</string>
+    <string name="update_check_skip_title">跳过 %s？</string>
+    <string name="update_check_skip_message">更新通常包含问题修复和安全改进。跳过后将不再提醒此版本，但有更新版本发布时仍会通知。</string>
+    <string name="information_webview_crashed">WebView 已停止工作，页面已关闭</string>
 </resources>
