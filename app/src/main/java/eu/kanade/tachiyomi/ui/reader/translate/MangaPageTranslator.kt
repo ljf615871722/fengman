@@ -121,6 +121,7 @@ class MangaPageTranslator(
 
     private suspend fun recognizeWithFallback(bitmap: Bitmap): Recognition {
         var mangaDetected = 0
+        var mangaError: String? = null
         val mangaLines = try {
             val raw = mangaOcr.recognize(bitmap)
             mangaDetected = raw.size
@@ -128,6 +129,10 @@ class MangaPageTranslator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            // 异常类名进诊断小字：此前异常和空结果都显示「漫画检出0」，
+            // 分不清是抛了还是真空（2026-12-12 深挖教训）。
+            mangaError = e.javaClass.simpleName +
+                (e.message?.let { ":${it.take(60)}" } ?: "")
             logcat(LogPriority.WARN, e) { "Manga OCR failed, falling back to ML Kit OCR" }
             emptyList()
         }
@@ -136,7 +141,7 @@ class MangaPageTranslator(
             return Recognition(
                 lines = mangaLines,
                 diagnostics = TranslationDiagnostics(
-                    engineName = "漫画OCR",
+                    engineName = "漫画OCR ${mangaOcr.lastRunInfo}",
                     detectedLines = mangaDetected,
                     keptLines = mangaLines.size,
                     blocks = 0,
@@ -150,7 +155,11 @@ class MangaPageTranslator(
         return Recognition(
             lines = mlKitLines,
             diagnostics = TranslationDiagnostics(
-                engineName = "MLKit(回退,漫画检出$mangaDetected)",
+                engineName = if (mangaError != null) {
+                    "MLKit(回退,漫画异常$mangaError)"
+                } else {
+                    "MLKit(回退,漫画检出$mangaDetected ${mangaOcr.lastRunInfo})"
+                },
                 detectedLines = mlKitRaw.size,
                 keptLines = mlKitLines.size,
                 blocks = 0,

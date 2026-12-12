@@ -41,10 +41,12 @@ import kotlin.math.sqrt
  *   宽按比例，(x/255-0.5)/0.5 归一化，CTC 贪心解码，
  *   词表 = [blank] + 字典 + [空格]。
  *
- * 模型权重是 FP16，但图输入/输出已转 FP32（边界 Cast 节点，内部仍 FP16）：
- * Android 端 ORT 的 FLOAT16 张量路径未真机验证且有已知问题
- * （microsoft/onnxruntime#25891），4.6.48 真机漫画 OCR 返回空结果，
- * 故改走最稳的 FloatBuffer FLOAT 张量。识别模型输出已是 softmax 概率
+ * 模型已整图转 FP32（权重 upcast、内部 Cast 改 FP32，文件约翻倍：
+ * det 1.82MB + rec 21.33MB）。原因：4.6.48–4.6.50 真机漫画 OCR 恒
+ * 检出 0（FP32 IO 边界 Cast 没救回来），而电脑 Python 同管线正常，
+ * Kotlin 预处理逐值复刻亦正常——嫌疑集中在 Android ARM 上 ORT 的
+ * FP16 内部计算（CPU EP 对 FP16 算子支持不全）。整图 FP32 后
+ * FloatBuffer FLOAT 张量全程无 FP16。识别模型输出已是 softmax 概率
  * （每行和为 1，本地实测），置信度直接取发射字符的最大概率均值，
  * 不要再套一层 softmax。
  *
@@ -72,6 +74,10 @@ class PpOcrMangaEngine(
 
     private fun createSession(assetPath: String): OrtSession {
         val bytes = context.assets.open(assetPath).use { it.readBytes() }
+        val expected = EXPECTED_MODEL_BYTES[assetPath]
+        check(expected == null || bytes.size == expected) {
+            "模型文件大小不符 $assetPath: ${bytes.size} != $expected"
+        }
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(4)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
@@ -79,16 +85,33 @@ class PpOcrMangaEngine(
         return env.createSession(bytes, options)
     }
 
+    /**
+     * 上次运行的可见诊断（临时，2026-12-12 真机检出 0 深挖）：
+     * det 框数、概率图 max/mean、输入张量 mean、bitmap 尺寸/config。
+     * pmax≈0 → 输入或模型在真机跑偏；pmax 正常但框 0 → 后处理问题；
+     * 框正常但行 0 → rec 问题。MangaPageTranslator 拼进诊断小字。
+     */
+    @Volatile
+    var lastRunInfo: String = "未运行"
+        private set
+
     override suspend fun recognize(bitmap: Bitmap): List<OcrLine> = withContext(Dispatchers.Default) {
         val boxes = detect(bitmap)
         val lines = boxes.mapNotNull { box -> recognizeLine(bitmap, box.rect) }
-        // 诊断日志：真机再出空结果时能分清是检测没框还是识别没字。
+        lastRunInfo = "det框${boxes.size} pmax${"%.3f".format(detProbMax)} " +
+            "pmean${"%.4f".format(detProbMean)} imean${"%.2f".format(detInputMean)} " +
+            "${bitmap.width}x${bitmap.height} ${bitmap.config}"
         logcat(LogPriority.INFO) {
-            "Manga OCR: ${bitmap.width}x${bitmap.height} page, " +
-                "${boxes.size} det boxes, ${lines.size} rec lines"
+            "Manga OCR: $lastRunInfo, ${lines.size} rec lines"
         }
         lines
     }
+
+    // detectTile 回填的诊断统计（单线程顺序跑，无并发写）
+    private var detProbMax = 0f
+    private var detProbMean = 0f
+    private var detInputMean = 0f
+    private var detTileCount = 0
 
     // ---------- 检测 ----------
 
@@ -104,6 +127,10 @@ class PpOcrMangaEngine(
      * 每半仍走像素预算缩放。
      */
     private fun detect(bitmap: Bitmap): List<DetBox> {
+        detProbMax = 0f
+        detProbMean = 0f
+        detInputMean = 0f
+        detTileCount = 0
         val pageH = bitmap.height
         val overlap = (pageH * TILE_OVERLAP_RATIO).toInt()
         val mid = pageH / 2
@@ -170,6 +197,19 @@ class PpOcrMangaEngine(
         }
 
         val pred = runModel(detSession, input, longArrayOf(1, 3, rh.toLong(), rw.toLong()))
+        // 诊断统计：两 tile 取 pmax 最大、pmean/imean 平均
+        var pMax = 0f
+        var pSum = 0.0
+        for (v in pred) {
+            if (v > pMax) pMax = v
+            pSum += v
+        }
+        if (pMax > detProbMax) detProbMax = pMax
+        detTileCount++
+        detProbMean += ((pSum / pred.size).toFloat() - detProbMean) / detTileCount
+        var iSum = 0.0
+        for (v in input) iSum += v
+        detInputMean += ((iSum / input.size).toFloat() - detInputMean) / detTileCount
         // pred: [1, 1, rh, rw] 概率图
         return dbPostProcess(pred, rw, rh, pageW, pageH)
     }
@@ -341,10 +381,16 @@ class PpOcrMangaEngine(
     }
 
     private companion object {
-        const val DET_MODEL = "manga-ocr/manga_det_fp16.onnx"
-        const val REC_MODEL = "manga-ocr/manga_rec_fp16.onnx"
+        const val DET_MODEL = "manga-ocr/manga_det_fp32.onnx"
+        const val REC_MODEL = "manga-ocr/manga_rec_fp32.onnx"
         const val DICT_FILE = "manga-ocr/ppocrv6_dict.txt"
         const val INPUT_NAME = "x"
+
+        /** assets 模型期望字节数，防打包/读取损坏时静默跑偏。 */
+        val EXPECTED_MODEL_BYTES = mapOf(
+            DET_MODEL to 1_819_019,
+            REC_MODEL to 21_334_819,
+        )
 
         const val DET_LONG_SIDE = 1280
         const val TILE_OVERLAP_RATIO = 0.15f
