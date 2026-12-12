@@ -398,7 +398,7 @@ data object SettingsDataScreen : SearchableSettings {
                 sakuraProgress >= 0f ->
                     "下载中 ${(sakuraProgress * 100).toInt()}%（约 1.26GB，仅 Wi-Fi）"
                 modelState == TranslationEngine.ModelState.Downloaded ->
-                    "已下载，本地离线翻译"
+                    "已下载，本地离线翻译 · ${translator.sakuraModelInfo()}"
                 modelState == TranslationEngine.ModelState.Downloading -> "下载中…"
                 modelState == TranslationEngine.ModelState.NeedsWifi ->
                     "未下载（需 Wi-Fi，约 1.26GB）"

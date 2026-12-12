@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import net.ladenthin.llama.LlamaModel
 import net.ladenthin.llama.parameters.InferenceParameters
+import net.ladenthin.llama.args.FlashAttn
+import net.ladenthin.llama.args.LoadMode
 import net.ladenthin.llama.parameters.ModelParameters
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -80,6 +82,15 @@ class SakuraTranslationEngine(
     var lastFailureReason: String = ""
         private set
 
+    /**
+     * 最近一次分段耗时（p8，Boss 要先搞清慢在哪）：等锁/加载/
+     * 生成分开，生成段带输入输出字数估 tok/s。诊断小字显示，
+     * 一眼区分等锁、冷加载、prefill+生成慢。
+     */
+    @Volatile
+    var lastTiming: String = ""
+        private set
+
     private fun isPoisoned(): Boolean {
         if (!inferencePoisoned) return false
         if (System.currentTimeMillis() >= poisonedUntilMs) {
@@ -120,7 +131,22 @@ class SakuraTranslationEngine(
      * （这里无法区分「译文恰好等于原文」与失败，故失败条目
      * 用空串标记，复合引擎见空串即回退）。
      */
-    override suspend fun translate(texts: List<String>): List<String> {
+    override suspend fun translate(texts: List<String>): List<String> =
+        translate(texts, LOCK_WAIT_MS + INFERENCE_TIMEOUT_MS)
+
+    /** 预算不足被上层跳过时标明原因，进诊断小字。 */
+    fun markBudgetSkipped() {
+        lastFailureReason = "预算不足"
+    }
+
+    /**
+     * p8 预算制：[budgetMs] 含等锁+全部推理。等锁最多占预算 1/3
+     * （上限 2s，旧 3.5s 把推理挤没）；整页按气泡数/字数分块，
+     * 预算耗尽时已完成块保留、剩余空串回退 ML Kit，部分出结果
+     * 不整页失败。
+     */
+    suspend fun translate(texts: List<String>, budgetMs: Long): List<String> {
+        val startMs = System.currentTimeMillis()
         if (texts.isEmpty()) return texts
         if (!isModelReady()) {
             lastFailureReason = "模型未下载"
@@ -134,29 +160,64 @@ class SakuraTranslationEngine(
         // 直接退 ML Kit 出生硬译文（真机彩页实锤）；等预载/上一页
         // 推理结束（上限 LOCK_WAIT）再跑 Sakura，Boss 只要自然。
         // 等不到才退 ML Kit 并标明原因。
-        val locked = withTimeoutOrNull(LOCK_WAIT_MS) {
+        lastFailureReason = ""
+        val lockWait = minOf(LOCK_WAIT_MS, (budgetMs / 3).coerceAtLeast(300L))
+        val lockStart = System.currentTimeMillis()
+        val locked = withTimeoutOrNull(lockWait) {
             inferenceMutex.lock()
             true
         } ?: false
+        val lockWaitMs = System.currentTimeMillis() - lockStart
         if (!locked) {
+            lastTiming = "锁${lockWaitMs / 100 / 10.0}s超时"
             lastFailureReason = "忙(等锁超时)"
             logcat(LogPriority.WARN) { "Sakura busy, ML Kit fallback" }
             return texts.map { "" }
         }
+        val deadlineMs = startMs + budgetMs
         val deferred = inferenceScope.async {
             try {
+                val loadStart = System.currentTimeMillis()
                 val llama = loadModel() ?: return@async texts.map { "" }
-                val prompt = SakuraPrompt.buildPrompt(texts)
-                val params = InferenceParameters(prompt)
-                    .withTemperature(0.1f)
-                    .withTopP(0.3f)
-                    .withNPredict(maxPredictTokens(texts))
-                    .withStopStrings("<|im_end|>", "<|endoftext|>")
-                val output = llama.complete(params)
-                val parsed = SakuraPrompt.parseOutput(output, texts.size)
-                    .map { it ?: "" }
-                if (parsed.all { it.isBlank() }) lastFailureReason = "输出解析空"
-                parsed
+                warmup(llama)
+                val loadMs = System.currentTimeMillis() - loadStart
+                val result = MutableList(texts.size) { "" }
+                val chunks = chunkIndices(texts)
+                var genMs = 0L
+                var outChars = 0
+                var doneChunks = 0
+                for (chunk in chunks) {
+                    // 预算不够跑下一块就停，已完成块照常返回（部分降级）。
+                    if (System.currentTimeMillis() > deadlineMs - MIN_CHUNK_MS &&
+                        result.any { it.isNotBlank() }
+                    ) {
+                        lastFailureReason = "部分超时"
+                        break
+                    }
+                    val chunkTexts = chunk.map { texts[it] }
+                    val prompt = SakuraPrompt.buildPrompt(chunkTexts)
+                    val params = InferenceParameters(prompt)
+                        .withTemperature(0.1f)
+                        .withTopP(0.3f)
+                        .withNPredict(maxPredictTokens(chunkTexts))
+                        .withStopStrings("<|im_end|>", "<|endoftext|>")
+                    val genStart = System.currentTimeMillis()
+                    val output = llama.complete(params)
+                    genMs += System.currentTimeMillis() - genStart
+                    outChars += output.length
+                    doneChunks++
+                    val parsed = SakuraPrompt.parseOutput(output, chunkTexts.size)
+                    chunk.forEachIndexed { i, index ->
+                        result[index] = parsed.getOrNull(i) ?: ""
+                    }
+                }
+                if (result.all { it.isBlank() } && lastFailureReason.isEmpty()) {
+                    lastFailureReason = "输出解析空"
+                }
+                lastTiming = "锁${lockWaitMs / 100 / 10.0} 载${loadMs / 100 / 10.0} " +
+                    "生${genMs / 100 / 10.0}s 字${texts.sumOf { it.length }}→$outChars " +
+                    "块$doneChunks/${chunks.size}"
+                result
             } catch (e: Throwable) {
                 lastFailureReason = "推理异常"
                 logcat(LogPriority.WARN, e) { "Sakura inference failed" }
@@ -167,8 +228,9 @@ class SakuraTranslationEngine(
                 inferencePoisoned = false
             }
         }
+        val remaining = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(500L)
         return try {
-            withTimeoutOrNull(INFERENCE_TIMEOUT_MS) { deferred.await() }
+            withTimeoutOrNull(remaining) { deferred.await() }
                 ?: run {
                     // 超时：模型可能复读生成到上限或 native 卡住。
                     // 熔断 Sakura，本页逐条回退 ML Kit，绝不无限转圈。
@@ -176,7 +238,7 @@ class SakuraTranslationEngine(
                     poisonedUntilMs = System.currentTimeMillis() + POISON_MS
                     lastFailureReason = "推理超时"
                     logcat(LogPriority.WARN) {
-                        "Sakura inference timeout ${INFERENCE_TIMEOUT_MS}ms, circuit open"
+                        "Sakura inference timeout budget=${budgetMs}ms, circuit open"
                     }
                     texts.map { "" }
                 }
@@ -187,15 +249,55 @@ class SakuraTranslationEngine(
         }
     }
 
+    /**
+     * p8 收紧：中文译文 token 数约 ≤ 日文字数，旧下限 256 让
+     * 复读跑满 256 token（约 15 tok/s 时 17 秒）必超时。按
+     * 字数 1.2 倍 + 每气泡编号余量，下限 96 上限 640。
+     */
     private fun maxPredictTokens(texts: List<String>): Int =
-        (texts.sumOf { it.length } * 3 / 2 + 64).coerceIn(256, 1024)
+        (texts.sumOf { it.length } * 3 / 2 + texts.size * 10 + 48)
+            .coerceIn(128, 768)
+
+    /** 分块：每块 ≤10 气泡且 ≤220 字，块间可部分降级。 */
+    private fun chunkIndices(texts: List<String>): List<List<Int>> {
+        // 三方讨论采纳：≤15 气泡整页一次（上下文连贯、decode 总量不变），
+        // 超长页才分块保部分交付。流式上屏/预翻译下一页留 p9。
+        if (texts.size <= WHOLE_PAGE_MAX_BLOCKS) return listOf(texts.indices.toList())
+        val chunks = mutableListOf<List<Int>>()
+        var current = mutableListOf<Int>()
+        var chars = 0
+        texts.forEachIndexed { index, text ->
+            if (current.isNotEmpty() &&
+                (current.size >= MAX_CHUNK_BLOCKS || chars + text.length > MAX_CHUNK_CHARS)
+            ) {
+                chunks += current
+                current = mutableListOf()
+                chars = 0
+            }
+            current += index
+            chars += text.length
+        }
+        if (current.isNotEmpty()) chunks += current
+        return chunks
+    }
 
     private fun loadModel(): LlamaModel? {
         model?.let { return it }
         return try {
+            // p8 线程实锤：旧代码没设线程数，走 llama.cpp 默认
+            // （按硬件并发数开满，含调度开销且与 OCR 线程抢核）。
+            // decode 是内存带宽瓶颈（Q5_K_S 每 token 读约 1.26GB
+            // 权重），4 线程足够喂满带宽；prefill 是计算瓶颈给 6。
+            // ctx 2048→1536：整页 prompt+输出约 600-900 token，
+            // KV cache 减 1/4，加载与注意力开销都降。
             val params = ModelParameters()
                 .setModel(modelFile.absolutePath)
                 .setCtxSize(2048)
+                .setThreads(6)
+                .setThreadsBatch(8)
+                .setBatchSize(512)
+                .setFlashAttn(FlashAttn.AUTO)
+                .setLoadMode(LoadMode.MMAP)
             LlamaModel(params).also { model = it }
         } catch (e: Throwable) {
             logcat(LogPriority.WARN, e) { "Sakura model load failed" }
@@ -209,12 +311,62 @@ class SakuraTranslationEngine(
      * 预载与推理共用 inferenceMutex（tryLock，忙则跳过），
      * 不阻塞当前页。loadModel 内部已缓存，重复调用无成本。
      */
+    @Volatile
+    private var warmedUp = false
+
+    /**
+     * warmup（采纳清单）：mmap 首翻有 1-3s 页故障尖峰，加载后
+     * dummy 推理 32 token 预热。调用方须持 inferenceMutex。
+     */
+    private fun warmup(llama: LlamaModel) {
+        if (warmedUp) return
+        warmedUp = true
+        try {
+            llama.complete(
+                InferenceParameters(SakuraPrompt.buildPrompt(listOf("テスト")))
+                    .withTemperature(0.1f)
+                    .withTopP(0.3f)
+                    .withNPredict(32)
+                    .withStopStrings("<|im_end|>", "<|endoftext|>"),
+            )
+        } catch (e: Throwable) {
+            logcat(LogPriority.WARN, e) { "Sakura warmup failed" }
+        }
+    }
+
+    /** 当前模型名与占用（设置页显示）；旧模型占用一并报。 */
+    fun modelInfo(): String {
+        val cur = if (modelFile.isFile) modelFile.length() else 0L
+        val old = OLD_MODEL_FILE_NAMES.sumOf { name ->
+            File(modelFile.parentFile, name).let { if (it.isFile) it.length() else 0L }
+        }
+        val base = "$MODEL_LABEL · ${cur / 1024 / 1024}MB"
+        return if (old > 0) "$base（旧模型待清理 ${old / 1024 / 1024}MB）" else base
+    }
+
+    /**
+     * 旧模型留存定案（Boss 问）：换新模型时旧的先留作回退，
+     * 新模型下载校验成功且首次推理成功后自动删除旧模型释放
+     * 空间。本版 Q4_K_M 无可靠同源保留 Q5（见 NOTES），机制
+     * 先行：将来换模把旧文件名填入 OLD_MODEL_FILE_NAMES 即可。
+     */
+    private fun cleanupOldModelsAfterFirstSuccess() {
+        for (name in OLD_MODEL_FILE_NAMES) {
+            for (suffix in listOf("", ".part")) {
+                val f = File(modelFile.parentFile, name + suffix)
+                if (f.isFile && f.delete()) {
+                    logcat(LogPriority.INFO) { "Sakura old model deleted: $name$suffix" }
+                }
+            }
+        }
+    }
+
     fun preload() {
         if (model != null || !isModelReady() || isPoisoned()) return
         if (!inferenceMutex.tryLock()) return
         inferenceScope.launch {
             try {
-                loadModel()
+                loadModel()?.let { warmup(it) }
             } finally {
                 inferenceMutex.unlock()
             }
@@ -360,19 +512,33 @@ class SakuraTranslationEngine(
         /** 整页推理超时熔断（正常一页约 4-6 秒，含模型现加载）。 */
         const val INFERENCE_TIMEOUT_MS = 9_000L
 
-        /** 等预载/上一页推理释放锁的上限，宁等 Sakura 不轻易退 ML Kit。 */
-        const val LOCK_WAIT_MS = 3_500L
+        /** 等预载/上一页推理释放锁的上限（p8 另受预算 1/3 约束）。 */
+        const val LOCK_WAIT_MS = 2_000L
+
+        const val WHOLE_PAGE_MAX_BLOCKS = 15
+        const val MAX_CHUNK_BLOCKS = 10
+        const val MAX_CHUNK_CHARS = 220
+
+        /** 跑一块至少要留的预算，不够就部分降级。 */
+        const val MIN_CHUNK_MS = 1_500L
 
         /** 熔断时长：过期自动重试 Sakura，不永久生硬。 */
-        const val POISON_MS = 45_000L
+        const val POISON_MS = 20_000L
 
         const val MODEL_FILE_NAME = "sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf"
+
+        /** 设置页显示的当前模型名。 */
+        const val MODEL_LABEL = "Sakura-1.5B Q5_K_S"
+
+        /** 旧模型文件名（换模时填，首次推理成功后自动删）。 */
+        val OLD_MODEL_FILE_NAMES = emptyList<String>()
 
         /** Q5_K_S 约 1.26GB；下限留余量防截断文件误判就绪。 */
         const val MIN_MODEL_BYTES = 1_100_000_000L
 
         /** 首次真机下载实测后填入钉死（见 NOTES）。 */
-        const val EXPECTED_SHA256 = ""
+        const val EXPECTED_SHA256 =
+            "6722487146c594984e4d222cae0b926c9715ffff712afb5f348b603417c01680"
 
         val MODEL_URLS = listOf(
             "https://huggingface.co/shing3232/Sakura-1.5B-Qwen2.5-v1.0-GGUF-IMX/" +

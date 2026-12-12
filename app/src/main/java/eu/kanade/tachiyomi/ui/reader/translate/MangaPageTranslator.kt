@@ -49,16 +49,23 @@ data class TranslationDiagnostics(
     val droppedFragments: Int = 0,
     /** 其中被大框包含丢的小簇数。 */
     val droppedContained: Int = 0,
+    /** 其中垃圾框丢的簇数（拟声/手写误识别成汉字词，p8）。 */
+    val droppedGarbage: Int = 0,
     /** 最终贴框气泡数。 */
     val blocks: Int,
     /** 实际翻译引擎（Sakura/MLKit 及回退原因），p7 起进诊断小字。 */
     val translationEngine: String = "",
+    /** OCR 段耗时 ms（p8 进诊断小字定位瓶颈）。 */
+    val ocrMs: Long = 0,
+    /** 翻译段耗时 ms。 */
+    val translateMs: Long = 0,
 ) {
     fun format(): String =
         "$engineName 检出$detectedLines 保留$keptLines 过滤$filteredLines " +
             "丢簇$droppedClusters(拟声$droppedSoundEffects" +
-            "/碎片$droppedFragments/包含$droppedContained) 气泡$blocks" +
-            if (translationEngine.isEmpty()) "" else " 译:$translationEngine"
+            "/碎片$droppedFragments/包含$droppedContained/垃圾$droppedGarbage) 气泡$blocks" +
+            (if (translationEngine.isEmpty()) "" else " 译:$translationEngine") +
+            " OCR${ocrMs / 100 / 10.0}s 译${translateMs / 100 / 10.0}s"
 }
 
 /** 翻译一页的结果。失败原因分开，UI 给不同的中文提示。 */
@@ -107,11 +114,16 @@ class MangaPageTranslator(
     private val ocrScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     suspend fun translatePage(bitmap: Bitmap): PageTranslationResult {
-        // ensureModel 也罩超时：ML Kit 模型下载等待不能吃掉整页预算。
-        val modelReady = withTimeoutOrNull(4_000L) { engine.ensureModel() } ?: false
+        // p8 总截止：管线入口起 12.8s（VM 15s 封顶留解码/渲染余量）。
+        // 各段预算从截止倒推，不再各段上限相加超过总封顶——
+        // 旧账 OCR4+等锁3.5+推理9+回退2.5=19s，经常失败主因。
+        val deadlineMs = System.currentTimeMillis() + PIPELINE_DEADLINE_MS
+        // ensureModel 只给 1.5s：模型已就绪时瞬时返回；没就绪
+        // 等下载不如直接报未就绪/走回退，不吃翻译预算。
+        val modelReady = withTimeoutOrNull(1_500L) { engine.ensureModel() } ?: false
         if (!modelReady) return PageTranslationResult.ModelNotReady
         return try {
-            val recognition = recognizeWithFallback(bitmap)
+            val recognition = recognizeWithFallback(bitmap, deadlineMs)
             val allClusters = clusterLines(recognition.lines)
             // 拟声词在聚类后判，不在行阶段判：竖排台词拆列后单列
             // （もっと/したいっ）长得像拟声词，行阶段杀会整气泡漏译
@@ -121,11 +133,25 @@ class MangaPageTranslator(
             val droppedFragments = allClusters.size - translatable.size
             val dialogue = translatable.filter { !isLikelySoundEffect(it.text) }
             val droppedSoundEffects = translatable.size - dialogue.size
-            val clusters = dropContainedClusters(dialogue)
-            val droppedContained = dialogue.size - clusters.size
+            // p8 垃圾框过滤：拟声/手写小字误识别成无意义汉字词
+            // （韩升洙议员/芯片/盛况）不上屏，宁漏勿上烂字。
+            val clean = dialogue.filter { !isGarbageCluster(it.text, it.confidence) }
+            val droppedGarbage = dialogue.size - clean.size
+            val clusters = dropContainedClusters(clean)
+            val droppedContained = clean.size - clusters.size
             val droppedClusters = allClusters.size - clusters.size
             if (clusters.isEmpty()) return PageTranslationResult.NoTextFound
-            val translations = engine.translate(clusters.map { it.text })
+            val translateStart = System.currentTimeMillis()
+            // 翻译预算 = 距截止剩余 - 渲染预留；Composite 内部再扣
+            // ML Kit 回退预留，Sakura 超时也必有回退结果出。
+            val translateBudget = (deadlineMs - translateStart - RENDER_RESERVE_MS)
+                .coerceAtLeast(1_200L)
+            val translations = (engine as? CompositeTranslationEngine)
+                ?.translateWithBudget(clusters.map { it.text }, translateBudget)
+                ?: withTimeoutOrNull(translateBudget) {
+                    engine.translate(clusters.map { it.text })
+                } ?: clusters.map { "" }
+            val translateMs = System.currentTimeMillis() - translateStart
             val blocks = clusters.mapIndexed { index, cluster ->
                 TranslatedBlock(
                     rect = cluster.rect,
@@ -143,8 +169,14 @@ class MangaPageTranslator(
                     droppedSoundEffects = droppedSoundEffects,
                     droppedFragments = droppedFragments,
                     droppedContained = droppedContained,
+                    droppedGarbage = droppedGarbage,
+                    ocrMs = recognition.ocrMs,
+                    translateMs = translateMs,
                     translationEngine =
-                        (engine as? CompositeTranslationEngine)?.lastEngineUsed ?: "",
+                        (engine as? CompositeTranslationEngine)?.let {
+                            it.lastEngineUsed +
+                                if (it.sakuraTiming.isEmpty()) "" else " ${it.sakuraTiming}"
+                        } ?: "",
                 ),
             )
         } catch (e: CancellationException) {
@@ -169,9 +201,14 @@ class MangaPageTranslator(
     private data class Recognition(
         val lines: List<OcrLine>,
         val diagnostics: TranslationDiagnostics,
+        val ocrMs: Long = 0,
     )
 
-    private suspend fun recognizeWithFallback(bitmap: Bitmap): Recognition {
+    private suspend fun recognizeWithFallback(
+        bitmap: Bitmap,
+        deadlineMs: Long,
+    ): Recognition {
+        val ocrStart = System.currentTimeMillis()
         var mangaDetected = 0
         var mangaFiltered = 0
         var mangaError: String? = null
@@ -186,7 +223,10 @@ class MangaPageTranslator(
                     ocrMutex.unlock()
                 }
             }
-            val raw = withTimeoutOrNull(4_000L) { deferred.await() }
+            // OCR 预算从截止倒推：至少给翻译留 5s，OCR 上限 3.5s。
+            val ocrBudget = (deadlineMs - System.currentTimeMillis() - 5_000L)
+                .coerceIn(1_500L, 3_500L)
+            val raw = withTimeoutOrNull(ocrBudget) { deferred.await() }
                 ?: throw IllegalStateException("OCR timeout")
             mangaDetected = raw.size
             val result = filterLines(raw)
@@ -206,6 +246,7 @@ class MangaPageTranslator(
             logcat(LogPriority.INFO) { "Manga OCR kept ${mangaLines.size} lines" }
             return Recognition(
                 lines = mangaLines,
+                ocrMs = System.currentTimeMillis() - ocrStart,
                 diagnostics = TranslationDiagnostics(
                     engineName = "漫画OCR ${mangaOcr.lastRunInfo}",
                     detectedLines = mangaDetected,
@@ -216,12 +257,20 @@ class MangaPageTranslator(
             )
         }
         logcat(LogPriority.WARN) { "Manga OCR empty, falling back to ML Kit OCR" }
-        val mlKitRaw = withTimeoutOrNull(3_000L) { mlKitOcr.recognize(bitmap) } ?: emptyList()
+        // 剩余预算不够翻译就不跑 ML Kit OCR 雪上加霜，直接空结果。
+        val mlKitBudget = (deadlineMs - System.currentTimeMillis() - 4_000L)
+            .coerceIn(0L, 2_000L)
+        val mlKitRaw = if (mlKitBudget < 600L) {
+            emptyList()
+        } else {
+            withTimeoutOrNull(mlKitBudget) { mlKitOcr.recognize(bitmap) } ?: emptyList()
+        }
         val mlKitResult = filterLines(mlKitRaw)
         val mlKitLines = mlKitResult.kept
         logcat(LogPriority.INFO) { "ML Kit OCR kept ${mlKitLines.size} lines" }
         return Recognition(
             lines = mlKitLines,
+            ocrMs = System.currentTimeMillis() - ocrStart,
             diagnostics = TranslationDiagnostics(
                 engineName = if (mangaError != null) {
                     "MLKit(回退,漫画异常$mangaError)"
@@ -262,6 +311,10 @@ class MangaPageTranslator(
     /** Sakura 下载进度 0..1，-1 = 未在下载。 */
     fun sakuraDownloadProgress() =
         (engine as? CompositeTranslationEngine)?.sakuraDownloadProgress
+
+    /** 当前 Sakura 模型名与占用（设置页显示）。 */
+    fun sakuraModelInfo(): String =
+        (engine as? CompositeTranslationEngine)?.sakuraModelInfo() ?: 
 
     // 译图持久缓存透传（键由 VM 拼 mangaId-chapterId-pageIndex）。
     // 命中秒出、不跑 OCR/Sakura；写入在 appScope 后台，不阻塞阅读。
@@ -563,6 +616,28 @@ class MangaPageTranslator(
         this in '\u3040'..'\u30FF' || this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
 
     /**
+     * p8 垃圾簇判定：拟声/手写小字被 OCR 误识别成汉字词
+     * （真机：韩升洙议员/芯片/盛况），译出来也是烂字上屏。
+     * 判据（宁漏勿上烂字，但不误杀正常旁白）：
+     * - 含韩文音节：日漫台词不会有，必是误识别；
+     * - 无假名且含简体字（议/员/韩/况/这/们…，日文新字体
+     *   不用这些字形）：OCR 把拟声脑补成中文词的强信号；
+     * - 纯汉字短簇（≤5 字）且置信度低（<0.78）：手写/拟声
+     *   误检典型形态；正常旁白汉字句置信度通常 >0.9。
+     * 带假名的簇一律放行（台词主体），不在此判。
+     */
+    private fun isGarbageCluster(text: String, confidence: Float): Boolean {
+        val cleaned = text.filterNot { it.isWhitespace() || it in "…・！？!?ー〜~♡♥❤♪、。·" }
+        if (cleaned.isEmpty()) return true
+        if (cleaned.any { it in '\uAC00'..'\uD7A3' }) return true
+        if (cleaned.any { it in '\u3040'..'\u30FF' }) return false
+        if (cleaned.any { it in SIMPLIFIED_ONLY_CHARS }) return true
+        val kanji = cleaned.count { it in '\u4E00'..'\u9FFF' || it in '\u3400'..'\u4DBF' }
+        return kanji == cleaned.length && cleaned.length <= 5 &&
+            confidence in 0.01f..GARBAGE_MAX_CONFIDENCE
+    }
+
+    /**
      * 拟声词不翻不盖（2026-12-12 真机：むにゅっ/ぎゅっ 被译成
      * 「泥泞/puddy」贴框）。旧判据只认纯短片假名，平假名拟声词漏网。
      * 新判据：纯假名（平+片）短串，且带拟声特征——促音/小字
@@ -621,6 +696,19 @@ class MangaPageTranslator(
     }
 
     private companion object {
+        /** 管线总截止（入口起算），VM 15s 封顶留解码/渲染余量。 */
+        const val PIPELINE_DEADLINE_MS = 12_800L
+        const val RENDER_RESERVE_MS = 800L
+        const val GARBAGE_MAX_CONFIDENCE = 0.78f
+
+        /** 简体字（日文新字体不用此字形），无假名簇含之判垃圾。 */
+        const val SIMPLIFIED_ONLY_CHARS =
+            "议员韩况这们为时过还进远运达选连边迟适逻遗邓郑邻乡书长门问间关开闭闻阅" +
+                "队阳阴阵阶陆陈陨险译语说读谁课调谈请谢识记讲许论设访证评词试诚话询" +
+                "该详误诱诵诸诺谅谊谋谎谓谗谘谙谚谛谜谞谟谢谣谤谥谦谧谨谩谪谬谭谯" +
+                "谰谱谴谵谶国个产亲仅从仓仪价众优伙会伞伟传伤伦伪体余侠侣侦侧侨俊" +
+                "俭债倾偿储催傲僵僻"
+
         const val MIN_CONFIDENCE = 0.5f
         const val MAX_BLOCKS = 40
         const val COLUMN_GAP_RATIO = 1.6f

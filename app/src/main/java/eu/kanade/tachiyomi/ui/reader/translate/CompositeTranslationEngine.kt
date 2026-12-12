@@ -72,21 +72,39 @@ class CompositeTranslationEngine(
         return mlKit.ensureModel()
     }
 
-    override suspend fun translate(texts: List<String>): List<String> {
+    override suspend fun translate(texts: List<String>): List<String> =
+        translateWithBudget(texts, DEFAULT_BUDGET_MS)
+
+    /**
+     * p8 预算制翻译：[budgetMs] 是本段可用总时长（含 ML Kit 回退）。
+     * 旧预算互相挤占是「经常失败」主因：OCR 最多 4s + Sakura 等锁
+     * 3.5s + 推理 9s = 16.5s > VM 15s 封顶，ML Kit 回退还没轮到
+     * UI 就先报失败。现在先扣回退预留，Sakura 只用剩下的；
+     * 预算太紧直接 ML Kit 出结果，绝不整页报错。
+     */
+    suspend fun translateWithBudget(texts: List<String>, budgetMs: Long): List<String> {
+        val startMs = System.currentTimeMillis()
         if (choice == EngineChoice.MlKit) {
             lastEngineUsed = "MLKit(设置)"
-            return mlKit.translate(texts)
+            return withTimeoutOrNull(budgetMs.coerceAtLeast(800L)) {
+                mlKit.translate(texts)
+            } ?: texts.map { "" }
         }
-        val sakuraResults = try {
-            // 第二道熔断：Sakura 等锁+推理内部有界，这里兜底防挂起。
-            // 预算给足 Sakura（Boss 只要自然），VM 15s 总封顶兜 UI。
-            withTimeoutOrNull(12_500L) { sakura.translate(texts) }
-                ?: texts.map { "" }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            logcat(LogPriority.WARN, e) { "Sakura translate failed, ML Kit fallback" }
+        val sakuraBudget = budgetMs - FALLBACK_RESERVE_MS
+        val sakuraResults = if (sakuraBudget < MIN_SAKURA_BUDGET_MS) {
+            sakura.markBudgetSkipped()
             texts.map { "" }
+        } else {
+            try {
+                withTimeoutOrNull(sakuraBudget) {
+                    sakura.translate(texts, sakuraBudget)
+                } ?: texts.map { "" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logcat(LogPriority.WARN, e) { "Sakura translate failed, ML Kit fallback" }
+                texts.map { "" }
+            }
         }
         // 罗马音泄漏（soko 类）按失败条目逐条回退，不上屏（p7）。
         val cleaned = sakuraResults.map {
@@ -97,20 +115,23 @@ class CompositeTranslationEngine(
             lastEngineUsed = "Sakura"
             return cleaned
         }
-        val fallback = withTimeoutOrNull(2_500L) {
-            mlKit.translate(missing.map { texts[it] })
-        } ?: missing.map { texts[it] }
-        val merged = cleaned.toMutableList()
-        missing.forEachIndexed { i, index ->
-            merged[index] = fallback.getOrElse(i) { texts[index] }
+        // 部分交付（采纳清单）：Sakura 有成功条目就保留、空缺留空
+        // 不逐条混 ML Kit（风格割裂伤自然）；ML Kit 只整页兜底。
+        if (missing.size < texts.size) {
+            lastEngineUsed = "Sakura(部分${texts.size - missing.size}/${texts.size})"
+            return cleaned
         }
-        lastEngineUsed = if (missing.size == texts.size) {
+        val remaining = budgetMs - (System.currentTimeMillis() - startMs)
+        val fallback = withTimeoutOrNull(remaining.coerceIn(600L, FALLBACK_RESERVE_MS)) {
+            mlKit.translate(texts)
+        } ?: texts.map { "" }
+        lastEngineUsed =
             "MLKit(回退:${sakura.lastFailureReason.ifEmpty { "Sakura无结果" }})"
-        } else {
-            "Sakura+MLKit(部分回退)"
-        }
-        return merged
+        return fallback
     }
+
+    /** Sakura 最近一次分段耗时（诊断小字）。 */
+    val sakuraTiming: String get() = sakura.lastTiming
 
     /** 后台预载 Sakura（已下载才载，不触发下载）。 */
     fun preloadSakura() {
@@ -121,10 +142,22 @@ class CompositeTranslationEngine(
     suspend fun downloadSelectedModel(): Boolean =
         if (choice == EngineChoice.Sakura) sakura.ensureModel() else mlKit.ensureModel()
 
+    /** 当前 Sakura 模型名与占用（设置页显示）。 */
+    fun sakuraModelInfo(): String = sakura.modelInfo()
+
     /** Sakura 下载进度（设置页显示），-1 = 未在下载。 */
     val sakuraDownloadProgress get() = sakura.downloadProgress
 
     companion object {
+        /** 无外部预算时的默认总时长（管线正常走 translateWithBudget）。 */
+        const val DEFAULT_BUDGET_MS = 11_000L
+
+        /** 给 ML Kit 回退预留的时长，Sakura 不许吃掉。 */
+        const val FALLBACK_RESERVE_MS = 1_800L
+
+        /** Sakura 可用预算低于此直接 ML Kit，不白等。 */
+        const val MIN_SAKURA_BUDGET_MS = 2_500L
+
         private const val PREFS_NAME = "manga_translation"
         private const val KEY_ENGINE = "translation_engine"
         private const val CHOICE_SAKURA = "sakura"

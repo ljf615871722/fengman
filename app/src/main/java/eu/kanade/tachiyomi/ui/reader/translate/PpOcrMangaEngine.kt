@@ -11,6 +11,11 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -79,7 +84,9 @@ class PpOcrMangaEngine(
             "模型文件大小不符 $assetPath: ${bytes.size} != $expected"
         }
         val options = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(4)
+            // p8：rec 三路并发 + det 两块并发，单 session 线程降到 2
+            // 防超订（3×2=6 线程，骁龙 8 Elite 八核留余量给渲染）。
+            setIntraOpNumThreads(2)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         }
         return env.createSession(bytes, options)
@@ -97,7 +104,14 @@ class PpOcrMangaEngine(
 
     override suspend fun recognize(bitmap: Bitmap): List<OcrLine> = withContext(Dispatchers.Default) {
         val boxes = detect(bitmap)
-        val lines = boxes.mapNotNull { box -> recognizeLine(bitmap, box.rect) }
+        // p8：rec 逐行串行是 OCR 大头（每行一次 ORT run + CTC 全词表
+        // argmax），三路并发跑同一 session（ORT Run 线程安全）。
+        val semaphore = Semaphore(REC_PARALLELISM)
+        val lines = coroutineScope {
+            boxes.map { box ->
+                async { semaphore.withPermit { recognizeLine(bitmap, box.rect) } }
+            }.awaitAll().filterNotNull()
+        }
         lastRunInfo = "det框${boxes.size} pmax${"%.3f".format(detProbMax)} " +
             "pmean${"%.4f".format(detProbMean)} imean${"%.2f".format(detInputMean)} " +
             "${bitmap.width}x${bitmap.height} ${bitmap.config}"
@@ -126,7 +140,7 @@ class PpOcrMangaEngine(
      * 有效分辨率约整页 960 的 1.9 倍，治小字漏检。长条图同样分半，
      * 每半仍走像素预算缩放。
      */
-    private fun detect(bitmap: Bitmap): List<DetBox> {
+    private suspend fun detect(bitmap: Bitmap): List<DetBox> {
         detProbMax = 0f
         detProbMean = 0f
         detInputMean = 0f
@@ -138,15 +152,20 @@ class PpOcrMangaEngine(
             0 to min(pageH, mid + overlap / 2),
             max(0, mid - overlap / 2) to pageH,
         )
-        val all = tiles.flatMap { (top, bottom) ->
-            val tile = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bottom - top)
-            try {
-                detectTile(tile).map { box ->
-                    DetBox(Rect(box.rect).apply { offset(0, top) }, box.score)
+        // p8：上下两块并发检测（旧串行，det 占 OCR 约一半）。
+        val all = coroutineScope {
+            tiles.map { (top, bottom) ->
+                async {
+                    val tile = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bottom - top)
+                    try {
+                        detectTile(tile).map { box ->
+                            DetBox(Rect(box.rect).apply { offset(0, top) }, box.score)
+                        }
+                    } finally {
+                        tile.recycle()
+                    }
                 }
-            } finally {
-                tile.recycle()
-            }
+            }.awaitAll().flatten()
         }
         // 重叠区同一行会被检两次：IoU>0.5 留分数高的。
         val deduped = mutableListOf<DetBox>()
@@ -154,7 +173,10 @@ class PpOcrMangaEngine(
             if (deduped.none { iou(it.rect, box.rect) > 0.5f }) deduped += box
         }
         // 框数上限保护：rec 逐行跑，框爆了真机耗时失控；按分数截断。
-        return deduped.take(MAX_DET_BOXES)
+        // p8 另滤原图坐标下过小的噪声框（边 <8px 不可能是字），省 rec。
+        return deduped
+            .filter { it.rect.width() >= MIN_BOX_PX && it.rect.height() >= MIN_BOX_PX }
+            .take(MAX_DET_BOXES)
     }
 
     private fun iou(a: Rect, b: Rect): Float {
@@ -197,19 +219,21 @@ class PpOcrMangaEngine(
         }
 
         val pred = runModel(detSession, input, longArrayOf(1, 3, rh.toLong(), rw.toLong()))
-        // 诊断统计：两 tile 取 pmax 最大、pmean/imean 平均
+        // 诊断统计：两 tile 取 pmax 最大、pmean/imean 平均（p8 并发写加锁）
         var pMax = 0f
         var pSum = 0.0
         for (v in pred) {
             if (v > pMax) pMax = v
             pSum += v
         }
-        if (pMax > detProbMax) detProbMax = pMax
-        detTileCount++
-        detProbMean += ((pSum / pred.size).toFloat() - detProbMean) / detTileCount
         var iSum = 0.0
         for (v in input) iSum += v
-        detInputMean += ((iSum / input.size).toFloat() - detInputMean) / detTileCount
+        synchronized(this) {
+            if (pMax > detProbMax) detProbMax = pMax
+            detTileCount++
+            detProbMean += ((pSum / pred.size).toFloat() - detProbMean) / detTileCount
+            detInputMean += ((iSum / input.size).toFloat() - detInputMean) / detTileCount
+        }
         // pred: [1, 1, rh, rw] 概率图
         return dbPostProcess(pred, rw, rh, pageW, pageH)
     }
@@ -394,7 +418,11 @@ class PpOcrMangaEngine(
 
         const val DET_LONG_SIDE = 1280
         const val TILE_OVERLAP_RATIO = 0.15f
-        const val MAX_DET_BOXES = 80
+        // p8：80→56。真机整页检出约 19-25 框，56 已留足余量；
+        // 黑白密线条页噪声框多，截断保 rec 耗时有界。
+        const val MAX_DET_BOXES = 56
+        const val REC_PARALLELISM = 3
+        const val MIN_BOX_PX = 8
         const val THRESH = 0.15f
         const val BOX_THRESH = 0.25f
         const val UNCLIP_RATIO = 1.5f

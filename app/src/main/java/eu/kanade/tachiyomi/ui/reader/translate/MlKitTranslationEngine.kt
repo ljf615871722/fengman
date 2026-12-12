@@ -113,15 +113,18 @@ class MlKitTranslationEngine(
                         text
                     } else {
                         try {
-                            withTimeoutOrNull(2_000L) {
+                            // p8：单条 1.2s，超时返回空串标记失败（旧逻辑回原文，
+                            // 假名占比过滤后整框丢弃、整页可能全丢报失败；
+                            // 空串由上层按缺条处理，有几条出几条）。
+                            withTimeoutOrNull(1_200L) {
                                 translator.translate(text).awaitTask()
-                            } ?: text
+                            } ?: ""
                         } catch (e: Exception) {
                             // 模型可能被系统清掉：下次 ensureModel 重下，
                             // 不把"已下好"记死。
                             downloadedConfirmed = false
                             logcat(LogPriority.WARN, e) { "ML Kit translate failed" }
-                            text
+                            ""
                         }
                     }
                 }

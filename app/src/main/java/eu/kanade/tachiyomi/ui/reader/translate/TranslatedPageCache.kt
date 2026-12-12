@@ -47,6 +47,7 @@ class TranslatedPageCache(
     /** 命中返回译图 Bitmap（调用方负责 recycle），未命中/损坏返回 null。 */
     @Synchronized
     fun get(key: String): Bitmap? {
+        purgeOldVersions()
         val file = imageFile(key)
         if (!file.isFile || file.length() == 0L) return null
         val bitmap = try {
@@ -81,6 +82,7 @@ class TranslatedPageCache(
      */
     @Synchronized
     fun put(key: String, bitmap: Bitmap) {
+        purgeOldVersions()
         try {
             dir.mkdirs()
             val tmp = File(dir, "v${CACHE_VERSION}_$key.tmp")
@@ -113,8 +115,29 @@ class TranslatedPageCache(
 
     /** 缓存总占用字节（设置页显示）。 */
     @Synchronized
-    fun sizeBytes(): Long =
-        dir.listFiles()?.sumOf { it.length() } ?: 0L
+    fun sizeBytes(): Long {
+        purgeOldVersions()
+        return dir.listFiles()?.sumOf { it.length() } ?: 0L
+    }
+
+    private var oldVersionsPurged = false
+
+    /**
+     * 删掉非当前管线版本的缓存文件（每进程只跑一次）。
+     * 版本号从文件名 v{版本}_ 解析；解析不了的临时文件一并清。
+     */
+    private fun purgeOldVersions() {
+        if (oldVersionsPurged) return
+        oldVersionsPurged = true
+        try {
+            dir.listFiles()?.forEach { file ->
+                val version = VERSION_REGEX.find(file.name)?.groupValues?.get(1)?.toIntOrNull()
+                if (version != CACHE_VERSION || file.name.endsWith(".tmp")) file.delete()
+            }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Purge old translated cache failed" }
+        }
+    }
 
     /** 清空全部译文缓存（设置页按钮）。 */
     @Synchronized
@@ -178,7 +201,10 @@ class TranslatedPageCache(
         private const val DIR_NAME = "translated-pages"
 
         /** 管线大改（OCR/嵌字/翻译质量）时 +1，旧缓存整体失效。 */
-        private const val CACHE_VERSION = 1
+        // p8 升 v2：v1 缓存含拟声误识别烂译文（韩升洙议员/芯片/盛况类），
+        // 整体失效重译；旧文件首次访问时 purgeOldVersions 删掉释放空间。
+        // 以后 OCR/翻译/过滤大改继续 +1，不要复用旧版本号。
+        private const val CACHE_VERSION = 2
 
         private const val JPEG_QUALITY = 92
 
@@ -186,5 +212,7 @@ class TranslatedPageCache(
         const val MAX_BYTES = 2L * 1024 * 1024 * 1024
 
         private val FILE_NAME_REGEX = Regex("""v\d+_(-?\d+)-.+\.(jpg|notext)""")
+
+        private val VERSION_REGEX = Regex("""^v(\d+)_""")
     }
 }
