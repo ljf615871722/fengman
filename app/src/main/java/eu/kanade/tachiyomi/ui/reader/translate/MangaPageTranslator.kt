@@ -32,12 +32,18 @@ data class TranslationDiagnostics(
     val engineName: String,
     /** 引擎原始检出行数（过滤前）。 */
     val detectedLines: Int,
-    /** 过滤去重后保留行数。 */
+    /** 行过滤去重后保留行数（拟声词在聚类后判，不在此列）。 */
     val keptLines: Int,
+    /** 行阶段过滤掉的行数（低置信/非日文/去重）。 */
+    val filteredLines: Int = 0,
+    /** 聚类后丢掉的簇数（拟声词/碎片）。 */
+    val droppedClusters: Int = 0,
     /** 最终贴框气泡数。 */
     val blocks: Int,
 ) {
-    fun format(): String = "$engineName 检出$detectedLines 保留$keptLines 气泡$blocks"
+    fun format(): String =
+        "$engineName 检出$detectedLines 保留$keptLines 过滤$filteredLines " +
+            "丢簇$droppedClusters 气泡$blocks"
 }
 
 /** 翻译一页的结果。失败原因分开，UI 给不同的中文提示。 */
@@ -64,7 +70,8 @@ sealed interface PageTranslationResult {
  * 聚类（2026-12-12 Boss 真机反馈后重做）：P0 把竖排多列逐列翻、顺序碎。
  * 现在同一气泡的竖排多列先按右→左合并成完整一句再翻译；横排上→下。
  * 合并判据按列宽/行高相对量算，不用绝对像素，适应不同分辨率页面。
- * 低置信度行、纯拟声词（短片假名串）丢弃，不盖框——宁缺毋滥。
+ * 低置信度行丢弃；拟声词聚类后判（拆列台词单列像拟声词，
+ * 行阶段判会误杀整气泡，2026-12-12 真机教训）。
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -78,8 +85,16 @@ class MangaPageTranslator(
         if (!engine.ensureModel()) return PageTranslationResult.ModelNotReady
         return try {
             val recognition = recognizeWithFallback(bitmap)
-            val clusters = clusterLines(recognition.lines)
-                .filter { cluster -> isTranslatableCluster(cluster.text) }
+            val allClusters = clusterLines(recognition.lines)
+            // 拟声词在聚类后判，不在行阶段判：竖排台词拆列后单列
+            // （もっと/したいっ）长得像拟声词，行阶段杀会整气泡漏译
+            // （2026-12-12 真机 4.6.52 实锤）。聚成整句后长度/词形
+            // 恢复正常，拟声词单独成簇仍被判掉。
+            val clusters = allClusters.filter { cluster ->
+                isTranslatableCluster(cluster.text) &&
+                    !isLikelySoundEffect(cluster.text)
+            }
+            val droppedClusters = allClusters.size - clusters.size
             if (clusters.isEmpty()) return PageTranslationResult.NoTextFound
             val translations = engine.translate(clusters.map { it.text })
             val blocks = clusters.mapIndexed { index, cluster ->
@@ -93,7 +108,10 @@ class MangaPageTranslator(
             if (blocks.isEmpty()) return PageTranslationResult.NoTextFound
             PageTranslationResult.Success(
                 blocks = blocks,
-                diagnostics = recognition.diagnostics.copy(blocks = blocks.size),
+                diagnostics = recognition.diagnostics.copy(
+                    blocks = blocks.size,
+                    droppedClusters = droppedClusters,
+                ),
             )
         } catch (e: CancellationException) {
             throw e
@@ -121,11 +139,14 @@ class MangaPageTranslator(
 
     private suspend fun recognizeWithFallback(bitmap: Bitmap): Recognition {
         var mangaDetected = 0
+        var mangaFiltered = 0
         var mangaError: String? = null
         val mangaLines = try {
             val raw = mangaOcr.recognize(bitmap)
             mangaDetected = raw.size
-            filterLines(raw)
+            val result = filterLines(raw)
+            mangaFiltered = result.filteredCount
+            result.kept
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -144,13 +165,15 @@ class MangaPageTranslator(
                     engineName = "漫画OCR ${mangaOcr.lastRunInfo}",
                     detectedLines = mangaDetected,
                     keptLines = mangaLines.size,
+                    filteredLines = mangaFiltered,
                     blocks = 0,
                 ),
             )
         }
         logcat(LogPriority.WARN) { "Manga OCR empty, falling back to ML Kit OCR" }
         val mlKitRaw = mlKitOcr.recognize(bitmap)
-        val mlKitLines = filterLines(mlKitRaw)
+        val mlKitResult = filterLines(mlKitRaw)
+        val mlKitLines = mlKitResult.kept
         logcat(LogPriority.INFO) { "ML Kit OCR kept ${mlKitLines.size} lines" }
         return Recognition(
             lines = mlKitLines,
@@ -162,6 +185,7 @@ class MangaPageTranslator(
                 },
                 detectedLines = mlKitRaw.size,
                 keptLines = mlKitLines.size,
+                filteredLines = mlKitResult.filteredCount,
                 blocks = 0,
             ),
         )
@@ -195,14 +219,20 @@ class MangaPageTranslator(
         val confidence: Float,
     )
 
-    private fun filterLines(lines: List<OcrLine>): List<OcrLine> {
+    private data class FilterResult(
+        val kept: List<OcrLine>,
+        val filteredCount: Int,
+    )
+
+    private fun filterLines(lines: List<OcrLine>): FilterResult {
+        // 行阶段只滤低置信/非日文，不判拟声词（见 translatePage 注释：
+        // 拆列台词单列像拟声词，行阶段判必误杀整气泡）。
         val kept = lines.filter { line ->
             val text = line.text.trim()
             text.isNotEmpty() &&
                 // 置信度 0 = 引擎没给，不据此丢弃；给了且太低才丢。
                 line.confidence !in 0.01f..MIN_CONFIDENCE &&
-                isMostlyJapanese(text) &&
-                !isLikelySoundEffect(text)
+                isMostlyJapanese(text)
         }
         // 去重：两个框高度重叠（IoU>0.5）时留置信度高的，防检测双框叠字。
         val sorted = kept.sortedByDescending { it.confidence }
@@ -210,7 +240,10 @@ class MangaPageTranslator(
         for (line in sorted) {
             if (result.none { iou(it.rect, line.rect) > 0.5f }) result += line
         }
-        return result
+        return FilterResult(
+            kept = result,
+            filteredCount = lines.size - result.size,
+        )
     }
 
     private fun iou(a: Rect, b: Rect): Float {
@@ -351,6 +384,10 @@ class MangaPageTranslator(
         val cleaned = text.filterNot { it in "…・！？!?ー〜~" }
         if (cleaned.isEmpty() || cleaned.length > 6) return false
         if (cleaned in SHORT_DIALOGUE_WHITELIST) return false
+        // 台词词形豁免：动词词尾/助动词/常见副词出现即按台词放行。
+        // 聚类失败时拆列碎片（したいっ/もっと）靠这条保住；
+        // 拟声词不含这些词形，判例不回退。
+        if (DIALOGUE_MARKERS.any { it in cleaned }) return false
         val allKana = cleaned.all { it in '\u3040'..'\u30FF' }
         if (!allKana) return false
         val allKatakana = cleaned.all { it in '\u30A0'..'\u30FF' }
@@ -375,6 +412,15 @@ class MangaPageTranslator(
 
         /** 促音与小字假名，拟声词高频特征（むにゅっ、ぎゅっ）。 */
         const val SMALL_KANA = "っゃゅょぁぃぅぇぉッャュョァィゥェォ"
+
+        /** 台词词形标记：含任一即不判拟声（动词词尾/助动词/副词）。 */
+        val DIALOGUE_MARKERS = listOf(
+            "たい", "ない", "する", "した", "して", "します", "ました",
+            "ます", "です", "だよ", "よね", "かも", "けど", "って",
+            "ほしい", "くれる", "もらう", "いる", "ある", "なる",
+            "れる", "せる", "ちゃう", "じゃう", "なきゃ", "なくちゃ",
+            "もっと", "ずっと", "きっと", "ちゃんと", "しっかり",
+        )
 
         /** 短台词/感叹词白名单，不判拟声。 */
         val SHORT_DIALOGUE_WHITELIST = setOf(
