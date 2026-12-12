@@ -2,7 +2,8 @@ package eu.kanade.presentation.reader
 
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.OffsetVectorConverter
+import androidx.compose.animation.core.AnimationVector2D
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -121,7 +122,7 @@ fun TranslatedPageOverlay(
     // 跟手位移用 Animatable：松手未翻页时动画回弹到零，不瞬移、
     // 不停在半路（p7）。翻页时先复位再回调。
     val swipeOffset = remember(bitmap) {
-        Animatable(Offset.Zero, OffsetVectorConverter)
+        Animatable<Offset, AnimationVector2D>(Offset.Zero, Offset.VectorConverter)
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val scope = rememberCoroutineScope()
