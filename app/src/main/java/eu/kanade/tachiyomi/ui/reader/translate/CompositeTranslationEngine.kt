@@ -6,6 +6,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 
@@ -63,7 +64,8 @@ class CompositeTranslationEngine(
     override suspend fun translate(texts: List<String>): List<String> {
         if (choice == EngineChoice.MlKit) return mlKit.translate(texts)
         val sakuraResults = try {
-            sakura.translate(texts)
+            // 第二道熔断：Sakura 内部已有 15s 超时，这里 20s 兜底防任何挂起。
+            withTimeoutOrNull(20_000L) { sakura.translate(texts) } ?: texts.map { "" }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

@@ -59,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.app.di.appGraph
 import mihon.core.navigation.AuthorRoute
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.CategoryRoute
@@ -122,6 +123,25 @@ fun MangaScreen(
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to get manga URL" }
             }
+        }
+    }
+
+    // 日漫翻译：本的译文缓存信息（已译页数/占用），有缓存才在详情页
+    // 溢出菜单显示「清除翻译版本」主入口（Boss 2026-12-12）。
+    var translationCacheInfo by remember { mutableStateOf<String?>(null) }
+    var translationCacheRefresh by remember { mutableStateOf(0) }
+    LaunchedEffect(successState.manga.id, translationCacheRefresh) {
+        translationCacheInfo = withContext(Dispatchers.IO) {
+            context.appGraph.mangaPageTranslator.translationCacheUsageByManga()
+                .firstOrNull { it.mangaId == successState.manga.id }
+                ?.let { usage ->
+                    val size = if (usage.bytes >= 1024L * 1024 * 1024) {
+                        "%.2f GB".format(usage.bytes / 1024.0 / 1024 / 1024)
+                    } else {
+                        "%.1f MB".format(usage.bytes / 1024.0 / 1024)
+                    }
+                    "已译 ${usage.pages} 页 · $size"
+                }
         }
     }
 
@@ -279,6 +299,21 @@ fun MangaScreen(
             navigator.push(MigrationConfigRoute(successState.manga.id))
         }.takeIf { successState.manga.favorite },
         onEditNotesClicked = { navigator.push(MangaNotesRoute(mangaId = successState.manga.id)) },
+        onClearTranslationClicked = if (translationCacheInfo == null) {
+            null
+        } else {
+            {
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        context.appGraph.mangaPageTranslator
+                            .clearTranslationCacheForManga(successState.manga.id)
+                    }
+                    context.toast("已清除这本的翻译版本")
+                    translationCacheRefresh++
+                }
+            }
+        },
+        translationCacheInfo = translationCacheInfo,
         onMultiBookmarkClicked = viewModel::bookmarkChapters,
         onMultiMarkAsReadClicked = viewModel::markChaptersRead,
         onMarkPreviousAsReadClicked = viewModel::markPreviousChapterRead,

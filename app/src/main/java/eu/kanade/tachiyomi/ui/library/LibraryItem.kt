@@ -20,5 +20,7 @@ data class LibraryItem(
         val sourceLanguage: String,
         // 新增：更新时间角标时间戳（epochMillis），null 表示不显示
         val lastUpdated: Long?,
+        // 日漫翻译：本有译文缓存（自己汉化过）显示「译」角标。
+        val hasTranslation: Boolean = false,
     )
 }

@@ -49,6 +49,7 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
@@ -109,6 +110,7 @@ data object SettingsDataScreen : SearchableSettings {
             getBackupAndRestoreGroup(backupPreferences = backupPreferences),
             getDataGroup(),
             getExportGroup(),
+            getTranslationGroup(),
         )
     }
 
@@ -349,6 +351,131 @@ data object SettingsDataScreen : SearchableSettings {
             ),
         )
     }
+
+
+    // 日漫本地翻译（Boss 2026-12-12 定分法）：模型下载与译文缓存管理
+    // 是管理类功能，放全局设置「数据与存储」；阅读设置只留引擎切换。
+    // 按本单独删除以书籍详情页溢出菜单为主入口，此处列表删除作辅助。
+    @Composable
+    private fun getTranslationGroup(): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val translator = remember { context.appGraph.mangaPageTranslator }
+        val getManga = remember { context.appGraph.getManga }
+
+        var refreshKey by remember { mutableIntStateOf(0) }
+        var modelState by remember {
+            mutableStateOf<TranslationEngine.ModelState?>(null)
+        }
+        val sakuraProgress by (translator.sakuraDownloadProgress()
+            ?: kotlinx.coroutines.flow.MutableStateFlow(-1f))
+            .collectAsState()
+        var cacheSize by remember { mutableStateOf<Long?>(null) }
+        var cacheByManga by remember {
+            mutableStateOf<List<TranslationCacheItem>>(emptyList())
+        }
+        LaunchedEffect(refreshKey) {
+            modelState = translator.modelState()
+            withContext(Dispatchers.IO) {
+                cacheSize = translator.translationCacheSizeBytes()
+                cacheByManga = translator.translationCacheUsageByManga().map { usage ->
+                    TranslationCacheItem(
+                        mangaId = usage.mangaId,
+                        title = getManga.await(usage.mangaId)?.title
+                            ?: "已删除的漫画（id ${usage.mangaId}）",
+                        bytes = usage.bytes,
+                        pages = usage.pages,
+                    )
+                }
+            }
+        }
+
+        val items = mutableListOf<Preference.PreferenceItem>()
+        items += Preference.PreferenceItem.TextPreference(
+            title = "Sakura 翻译模型",
+            subtitle = when {
+                sakuraProgress >= 0f ->
+                    "下载中 ${(sakuraProgress * 100).toInt()}%（约 1.26GB，仅 Wi-Fi）"
+                modelState == TranslationEngine.ModelState.Downloaded ->
+                    "已下载，本地离线翻译"
+                modelState == TranslationEngine.ModelState.Downloading -> "下载中…"
+                modelState == TranslationEngine.ModelState.NeedsWifi ->
+                    "未下载（需 Wi-Fi，约 1.26GB）"
+                modelState == TranslationEngine.ModelState.Unavailable ->
+                    "当前设备不可用"
+                modelState == null -> "查询中…"
+                else -> "未下载（约 1.26GB，仅 Wi-Fi）"
+            },
+            onClick = {
+                if (modelState == TranslationEngine.ModelState.NotDownloaded ||
+                    modelState == TranslationEngine.ModelState.NeedsWifi
+                ) {
+                    scope.launch {
+                        modelState = TranslationEngine.ModelState.Downloading
+                        translator.downloadModel()
+                        refreshKey++
+                    }
+                }
+            },
+        )
+        items += Preference.PreferenceItem.TextPreference(
+            title = "译文缓存占用",
+            subtitle = (cacheSize?.let { formatTranslationBytes(it) } ?: "统计中…") +
+                "（上限 2GB，超限自动清理最旧的）",
+        )
+        items += Preference.PreferenceItem.TextPreference(
+            title = "清空全部译文缓存",
+            subtitle = "删掉所有书的翻译版本，下次看重新翻译",
+            onClick = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { translator.clearTranslationCache() }
+                    context.toast("译文缓存已清空")
+                    refreshKey++
+                }
+            },
+        )
+        if (cacheByManga.isEmpty()) {
+            items += Preference.PreferenceItem.InfoPreference(
+                "暂无译文缓存，翻译过的页会自动存到这里；" +
+                    "单独删某一本可在该书详情页右上角菜单「清除翻译版本」",
+            )
+        }
+        cacheByManga.forEach { item ->
+            items += Preference.PreferenceItem.TextPreference(
+                title = item.title,
+                subtitle = "${item.pages} 页 · ${formatTranslationBytes(item.bytes)}" +
+                    "（点按删除这本的翻译版本）",
+                onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            translator.clearTranslationCacheForManga(item.mangaId)
+                        }
+                        context.toast("已清除《${item.title}》的翻译版本")
+                        refreshKey++
+                    }
+                },
+            )
+        }
+
+        return Preference.PreferenceGroup(
+            title = "日漫翻译",
+            preferenceItems = items,
+        )
+    }
+
+    private data class TranslationCacheItem(
+        val mangaId: Long,
+        val title: String,
+        val bytes: Long,
+        val pages: Int,
+    )
+
+    private fun formatTranslationBytes(bytes: Long): String =
+        if (bytes >= 1024L * 1024 * 1024) {
+            "%.2f GB".format(bytes / 1024.0 / 1024 / 1024)
+        } else {
+            "%.1f MB".format(bytes / 1024.0 / 1024)
+        }
 
     @Composable
     private fun getExportGroup(): Preference.PreferenceGroup {

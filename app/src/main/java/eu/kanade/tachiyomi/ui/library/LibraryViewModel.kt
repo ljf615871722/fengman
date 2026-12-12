@@ -21,6 +21,7 @@ import eu.kanade.presentation.util.relativeTimeSpanString
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.presentation.library.components.AuthorGridEntry
+import eu.kanade.tachiyomi.ui.reader.translate.MangaPageTranslator
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.presentation.library.components.containsKana
 import eu.kanade.presentation.library.components.toRomaji
@@ -127,6 +128,7 @@ class LibraryViewModel(
     private val downloadManager: DownloadManager,
     private val downloadCache: DownloadCache,
     private val trackerManager: TrackerManager,
+    private val mangaPageTranslator: MangaPageTranslator,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -1077,6 +1079,10 @@ class LibraryViewModel(
             val needsDownloadCounts = preferences.downloadBadge ||
                 preferences.filterDownloaded != TriState.DISABLED ||
                 preferences.globalFilterDownloaded
+            // 日漫翻译角标：有译文缓存的书 id 集合（目录聚合，无 DB 字段）。
+            val translatedMangaIds = mangaPageTranslator
+                .translationCacheUsageByManga()
+                .mapTo(mutableSetOf()) { it.mangaId }
             val downloadCounts = if (needsDownloadCounts) {
                 downloadManager.getDownloadCounts(libraryManga.map { it.manga })
             } else {
@@ -1114,6 +1120,7 @@ class LibraryViewModel(
                             ""
                         },
                         // 新增：更新时间取最近一次章节抓取时间，回退到最新上传时间；"x 小时前/昨天/日期"文本在渲染层用 relativeTimeSpanString 格式化
+                        hasTranslation = manga.id in translatedMangaIds,
                         lastUpdated = if (preferences.showLastUpdatedBadge) {
                             (manga.chapterFetchedAt ?: manga.latestUpload)?.toEpochMilliseconds()
                         } else {

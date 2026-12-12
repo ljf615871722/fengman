@@ -7,7 +7,6 @@ import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.translate.CompositeTranslationEngine
 import eu.kanade.tachiyomi.ui.reader.translate.MangaPageTranslator
-import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
 import eu.kanade.tachiyomi.ui.reader.viewer.LongStripSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.NavigationSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
@@ -19,6 +18,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuLongStripSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuPagedSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.SimpleLongStripSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,27 +47,8 @@ class ReaderSettingsViewModel(
     private val mangaPageTranslator: MangaPageTranslator,
 ) : ViewModel() {
 
-    // 日漫本地翻译 P0：翻译模型状态（设置页显示/下载）。null = 还没查完。
-    private val mutableTranslationModelState =
-        MutableStateFlow<TranslationEngine.ModelState?>(null)
-    val translationModelState: StateFlow<TranslationEngine.ModelState?> =
-        mutableTranslationModelState
-
-    fun refreshTranslationModelState() {
-        viewModelScope.launch {
-            mutableTranslationModelState.value = mangaPageTranslator.modelState()
-        }
-    }
-
-    fun downloadTranslationModel() {
-        viewModelScope.launch {
-            mutableTranslationModelState.value = TranslationEngine.ModelState.Downloading
-            mangaPageTranslator.downloadModel()
-            mutableTranslationModelState.value = mangaPageTranslator.modelState()
-        }
-    }
-
-    // Sakura 阶段：引擎切换（Sakura 优先自然 / ML Kit 兜底）与下载进度。
+    // 日漫本地翻译：阅读设置只留引擎切换；模型下载/译文缓存管理
+    // 已移全局设置「数据与存储 → 日漫翻译」（Boss 2026-12-12 定分法）。
     private val mutableEngineChoice = MutableStateFlow(mangaPageTranslator.engineChoice())
     val translationEngineChoice: StateFlow<CompositeTranslationEngine.EngineChoice> =
         mutableEngineChoice
@@ -75,11 +56,7 @@ class ReaderSettingsViewModel(
     fun setTranslationEngineChoice(choice: CompositeTranslationEngine.EngineChoice) {
         mangaPageTranslator.setEngineChoice(choice)
         mutableEngineChoice.value = choice
-        refreshTranslationModelState()
     }
-
-    val sakuraDownloadProgress: StateFlow<Float> =
-        mangaPageTranslator.sakuraDownloadProgress() ?: MutableStateFlow(-1f)
 
     val mangaFlow = readerViewModel.state
         .map { it.manga }

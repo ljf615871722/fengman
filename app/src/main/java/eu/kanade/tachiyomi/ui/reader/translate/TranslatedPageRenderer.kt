@@ -40,7 +40,11 @@ object TranslatedPageRenderer {
             style = Paint.Style.STROKE
             strokeWidth = max(1.5f, source.width / 900f)
         }
-        for (block in blocks) {
+        // 大框先画、小框后画：框重叠时小框译文不被大框盖住。
+        val ordered = blocks.sortedByDescending {
+            it.rect.width().toLong() * it.rect.height()
+        }
+        for (block in ordered) {
             if (block.translatedText.isBlank()) continue
             drawBlock(canvas, source.width, source.height, block, boxPaint, borderPaint)
         }

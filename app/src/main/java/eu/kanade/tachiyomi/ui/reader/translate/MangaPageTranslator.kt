@@ -36,14 +36,21 @@ data class TranslationDiagnostics(
     val keptLines: Int,
     /** 行阶段过滤掉的行数（低置信/非日文/去重）。 */
     val filteredLines: Int = 0,
-    /** 聚类后丢掉的簇数（拟声词/碎片）。 */
+    /** 聚类后丢掉的簇数（拟声词/碎片/包含小簇）。 */
     val droppedClusters: Int = 0,
+    /** 其中判拟声词丢的簇数。 */
+    val droppedSoundEffects: Int = 0,
+    /** 其中不可译碎片丢的簇数。 */
+    val droppedFragments: Int = 0,
+    /** 其中被大框包含丢的小簇数。 */
+    val droppedContained: Int = 0,
     /** 最终贴框气泡数。 */
     val blocks: Int,
 ) {
     fun format(): String =
         "$engineName 检出$detectedLines 保留$keptLines 过滤$filteredLines " +
-            "丢簇$droppedClusters 气泡$blocks"
+            "丢簇$droppedClusters(拟声$droppedSoundEffects" +
+            "/碎片$droppedFragments/包含$droppedContained) 气泡$blocks"
 }
 
 /** 翻译一页的结果。失败原因分开，UI 给不同的中文提示。 */
@@ -79,6 +86,7 @@ class MangaPageTranslator(
     private val engine: TranslationEngine,
     private val mangaOcr: PpOcrMangaEngine,
     private val mlKitOcr: MlKitOcrEngine,
+    private val pageCache: TranslatedPageCache,
 ) {
 
     suspend fun translatePage(bitmap: Bitmap): PageTranslationResult {
@@ -90,10 +98,12 @@ class MangaPageTranslator(
             // （もっと/したいっ）长得像拟声词，行阶段杀会整气泡漏译
             // （2026-12-12 真机 4.6.52 实锤）。聚成整句后长度/词形
             // 恢复正常，拟声词单独成簇仍被判掉。
-            val clusters = allClusters.filter { cluster ->
-                isTranslatableCluster(cluster.text) &&
-                    !isLikelySoundEffect(cluster.text)
-            }
+            val translatable = allClusters.filter { isTranslatableCluster(it.text) }
+            val droppedFragments = allClusters.size - translatable.size
+            val dialogue = translatable.filter { !isLikelySoundEffect(it.text) }
+            val droppedSoundEffects = translatable.size - dialogue.size
+            val clusters = dropContainedClusters(dialogue)
+            val droppedContained = dialogue.size - clusters.size
             val droppedClusters = allClusters.size - clusters.size
             if (clusters.isEmpty()) return PageTranslationResult.NoTextFound
             val translations = engine.translate(clusters.map { it.text })
@@ -111,6 +121,9 @@ class MangaPageTranslator(
                 diagnostics = recognition.diagnostics.copy(
                     blocks = blocks.size,
                     droppedClusters = droppedClusters,
+                    droppedSoundEffects = droppedSoundEffects,
+                    droppedFragments = droppedFragments,
+                    droppedContained = droppedContained,
                 ),
             )
         } catch (e: CancellationException) {
@@ -213,6 +226,30 @@ class MangaPageTranslator(
     fun sakuraDownloadProgress() =
         (engine as? CompositeTranslationEngine)?.sakuraDownloadProgress
 
+    // 译图持久缓存透传（键由 VM 拼 mangaId-chapterId-pageIndex）。
+    // 命中秒出、不跑 OCR/Sakura；写入在 appScope 后台，不阻塞阅读。
+
+    /** 命中返回缓存译图，未命中 null。IO 线程调用。 */
+    fun cachedTranslatedPage(key: String): Bitmap? = pageCache.get(key)
+
+    fun isNoTextCached(key: String): Boolean = pageCache.isNoText(key)
+
+    fun cacheTranslatedPage(key: String, bitmap: Bitmap) = pageCache.put(key, bitmap)
+
+    fun cacheNoText(key: String) = pageCache.putNoText(key)
+
+    /** 缓存占用字节（设置页显示）。IO 线程调用。 */
+    fun translationCacheSizeBytes(): Long = pageCache.sizeBytes()
+
+    fun clearTranslationCache() = pageCache.clear()
+
+    /** 按本占用列表（设置页）。IO 线程调用。 */
+    fun translationCacheUsageByManga(): List<TranslatedPageCache.MangaUsage> =
+        pageCache.usageByManga()
+
+    /** 只删某一本的翻译缓存。IO 线程调用。 */
+    fun clearTranslationCacheForManga(mangaId: Long) = pageCache.clearManga(mangaId)
+
     private data class Cluster(
         val text: String,
         val rect: Rect,
@@ -300,17 +337,120 @@ class MangaPageTranslator(
                             .thenBy { it.rect.left },
                     )
                 }
-                val rect = Rect(ordered.first().rect)
-                ordered.drop(1).forEach { rect.union(it.rect) }
+                // 簇内剔拟声行：气泡旁拟声词（カチャッ）间距够近会被
+                // 聚进台词簇，译文变「请进喀嚓」（2026-12-12 真机
+                // 4.6.53）。只剔强拟声形态且几何离群的行，片假名台词
+                // （トマト/セックス，列高对齐）不误伤；剔后框只包台词。
+                val kept = exciseSoundEffectLines(ordered)
+                val rect = Rect(kept.first().rect)
+                kept.drop(1).forEach { rect.union(it.rect) }
                 Cluster(
-                    text = ordered.joinToString("") { it.text.trim() },
+                    text = kept.joinToString("") { it.text.trim() },
                     rect = rect,
-                    confidence = group.map { it.confidence }.average().toFloat(),
+                    confidence = kept.map { it.confidence }.average().toFloat(),
                 )
             }
             .sortedWith(compareBy({ it.rect.top }, { -it.rect.right }))
             .take(MAX_BLOCKS)
     }
+
+
+    /**
+     * 簇内剔除拟声行。条件三条全满足才剔，宁漏勿误杀台词：
+     * 1) 强拟声形态：纯假名短串带促音/小字或叠字（カチャッ/むにゅっ），
+     *    且无台词词形标记；纯片假名台词（トマト）不算强拟声；
+     * 2) 几何离群：与同簇其他列相比明显更短/更窄，或间距明显更大
+     *    （拟声词在气泡外、字号/位置与台词列不对齐；セックス 这类
+     *    台词列与邻列等高对齐，不离群）；
+     * 3) 剔除后剩余文本仍是台词（有汉字/词形标记/长度足够）。
+     * 拆列台词（もっと/したいっ）带词形标记，条件 1 即不命中。
+     */
+    private fun exciseSoundEffectLines(ordered: List<OcrLine>): List<OcrLine> {
+        if (ordered.size < 2) return ordered
+        val kept = ordered.filter { line ->
+            val others = ordered - line
+            val remaining = others.joinToString("") { it.text.trim() }
+            !(isStrongSoundEffect(line.text) &&
+                isGeometricOutlier(line, others) &&
+                isDialogueLike(remaining))
+        }
+        return kept.ifEmpty { ordered }
+    }
+
+    private fun isStrongSoundEffect(text: String): Boolean {
+        val cleaned = text.filterNot { it in "…・！？!?ー〜~" }
+        if (cleaned.isEmpty() || cleaned.length > 6) return false
+        // 白名单按包含判不按精确判：真机簇文本常是组合形
+        // （こっこら…、あっあっ），精确匹配失效会把短台词整簇误丢
+        // （2026-12-12 4.6.53 实锤：こら…/あっ！ 两气泡漏译）。
+        if (SHORT_DIALOGUE_WHITELIST.any { it in cleaned }) return false
+        if (DIALOGUE_MARKERS.any { it in cleaned }) return false
+        if (!cleaned.all { it in '\u3040'..'\u30FF' }) return false
+        val hasSmallKana = cleaned.any { it in SMALL_KANA }
+        val hasRepeat = (0 until cleaned.length - 1).any { i ->
+            cleaned[i] == cleaned[i + 1]
+        } || (cleaned.length >= 4 &&
+            cleaned.substring(0, cleaned.length / 2) ==
+            cleaned.substring(cleaned.length / 2))
+        return hasSmallKana || hasRepeat
+    }
+
+    private fun isDialogueLike(text: String): Boolean =
+        text.any { it in '\u4E00'..'\u9FFF' } ||
+            DIALOGUE_MARKERS.any { it in text } ||
+            text.length >= 4
+
+    private fun isGeometricOutlier(line: OcrLine, others: List<OcrLine>): Boolean {
+        if (others.isEmpty()) return false
+        fun median(values: List<Int>): Float {
+            val sorted = values.sorted()
+            return sorted[sorted.size / 2].toFloat()
+        }
+        return if (line.vertical) {
+            val medHeight = median(others.map { it.rect.height() })
+            val medWidth = median(others.map { it.rect.width() })
+            val nearestGap = others.minOf { other ->
+                max(0, max(line.rect.left, other.rect.left) -
+                    min(line.rect.right, other.rect.right))
+            }
+            line.rect.height() < medHeight * OUTLIER_SIZE_RATIO ||
+                line.rect.width() < medWidth * OUTLIER_WIDTH_RATIO ||
+                line.rect.width() > medWidth / OUTLIER_WIDTH_RATIO ||
+                nearestGap > medWidth * OUTLIER_GAP_RATIO
+        } else {
+            val medWidth = median(others.map { it.rect.width() })
+            val medHeight = median(others.map { it.rect.height() })
+            val nearestGap = others.minOf { other ->
+                max(0, max(line.rect.top, other.rect.top) -
+                    min(line.rect.bottom, other.rect.bottom))
+            }
+            line.rect.width() < medWidth * OUTLIER_SIZE_RATIO ||
+                line.rect.height() < medHeight * OUTLIER_WIDTH_RATIO ||
+                line.rect.height() > medHeight / OUTLIER_WIDTH_RATIO ||
+                nearestGap > medHeight * OUTLIER_GAP_RATIO
+        }
+    }
+
+    /**
+     * 丢掉被大簇框基本包含的小簇：长旁白内小字单独成簇时，
+     * 小框压在大框里重叠（2026-12-12 真机「哈嗯」压旁白框）。
+     * 小簇面积 ≤ 大簇 35% 且 ≥80% 面积落在大簇内才丢；
+     * 面积接近的相邻气泡不互丢。
+     */
+    private fun dropContainedClusters(clusters: List<Cluster>): List<Cluster> =
+        clusters.filter { small ->
+            clusters.none { big ->
+                if (big === small) return@none false
+                val smallArea = small.rect.width().toFloat() * small.rect.height()
+                val bigArea = big.rect.width().toFloat() * big.rect.height()
+                if (smallArea <= 0 || bigArea <= 0) return@none false
+                if (smallArea > bigArea * CONTAINED_AREA_RATIO) return@none false
+                val inter = Rect(small.rect)
+                if (!inter.intersect(big.rect)) return@none false
+                val interArea = inter.width().toFloat() * inter.height()
+                interArea >= smallArea * CONTAINED_OVERLAP_RATIO
+            }
+        }
 
     private fun sameBubble(a: OcrLine, b: OcrLine): Boolean {
         return if (a.vertical) {
@@ -363,9 +503,16 @@ class MangaPageTranslator(
         return kana > 0 || kanji >= 2
     }
 
-    /** 译文只剩标点/数字的块不贴框（如原文碎片译出「！」）。 */
-    private fun isUsableTranslation(text: String): Boolean =
-        text.any { it.isLetter() }
+    /**
+     * 译文只剩标点/数字的块不贴框（如原文碎片译出「！」）；
+     * 假名占比过高说明模型回显原文/没译，同样不贴。
+     */
+    private fun isUsableTranslation(text: String): Boolean {
+        val letters = text.filter { it.isLetter() }
+        if (letters.isEmpty()) return false
+        val kana = letters.count { it in '\u3040'..'\u30FF' }
+        return kana.toFloat() / letters.length <= MAX_KANA_RATIO_IN_TRANSLATION
+    }
 
     private fun Char.isJapanese(): Boolean =
         this in '\u3040'..'\u30FF' || this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
@@ -383,7 +530,10 @@ class MangaPageTranslator(
     private fun isLikelySoundEffect(text: String): Boolean {
         val cleaned = text.filterNot { it in "…・！？!?ー〜~" }
         if (cleaned.isEmpty() || cleaned.length > 6) return false
-        if (cleaned in SHORT_DIALOGUE_WHITELIST) return false
+        // 白名单按包含判不按精确判：真机簇文本常是组合形
+        // （こっこら…、あっあっ），精确匹配失效会把短台词整簇误丢
+        // （2026-12-12 4.6.53 实锤：こら…/あっ！ 两气泡漏译）。
+        if (SHORT_DIALOGUE_WHITELIST.any { it in cleaned }) return false
         // 台词词形豁免：动词词尾/助动词/常见副词出现即按台词放行。
         // 聚类失败时拆列碎片（したいっ/もっと）靠这条保住；
         // 拟声词不含这些词形，判例不回退。
@@ -409,6 +559,12 @@ class MangaPageTranslator(
         const val OVERLAP_RATIO = 0.25f
         const val MIN_JAPANESE_RATIO = 0.4f
         const val MAX_DIGIT_RATIO = 0.5f
+        const val OUTLIER_SIZE_RATIO = 0.65f
+        const val OUTLIER_WIDTH_RATIO = 0.6f
+        const val OUTLIER_GAP_RATIO = 1.2f
+        const val CONTAINED_AREA_RATIO = 0.35f
+        const val CONTAINED_OVERLAP_RATIO = 0.8f
+        const val MAX_KANA_RATIO_IN_TRANSLATION = 0.4f
 
         /** 促音与小字假名，拟声词高频特征（むにゅっ、ぎゅっ）。 */
         const val SMALL_KANA = "っゃゅょぁぃぅぇぉッャュョァィゥェォ"
@@ -427,6 +583,8 @@ class MangaPageTranslator(
             "だめ", "こら", "やだ", "うん", "あっ", "えっ", "おい",
             "ほら", "ねえ", "あれ", "それ", "これ", "なに", "たく",
             "はい", "いいえ", "そう", "うそ", "まじ", "やばい",
+            "ちょっと", "やめて", "おっと", "わっ", "きゃっ", "ふふ",
+            "へへ", "あはは", "うわ", "げっ", "ちっ", "ふん",
         )
     }
 }

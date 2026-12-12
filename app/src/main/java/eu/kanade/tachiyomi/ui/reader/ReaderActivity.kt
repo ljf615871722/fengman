@@ -144,6 +144,7 @@ class ReaderActivity : BaseActivity() {
 
     @Inject private lateinit var mangaPageTranslator: MangaPageTranslator
 
+
     val viewModel by viewModels<ReaderViewModel> { graph.viewModelFactory }
     val settingsViewModel by viewModels<ReaderSettingsViewModel> {
         viewModelFactory { initializer { ReaderSettingsViewModel(viewModel, readerPreferences, preferences, mangaPageTranslator) } }
@@ -287,10 +288,15 @@ class ReaderActivity : BaseActivity() {
                         viewModel.consumeTranslationError()
                     }
                 }
+                val overlayReadingMode = ReadingMode.fromPreference(viewModel.getMangaReadingMode())
                 TranslatedPageOverlay(
                     bitmap = (translationState as? ReaderViewModel.PageTranslationState.Showing)?.bitmap,
                     isTranslating = translationState is ReaderViewModel.PageTranslationState.Translating,
                     diagnostics = (translationState as? ReaderViewModel.PageTranslationState.Showing)?.diagnostics,
+                    verticalSwipe = overlayReadingMode.direction == ReadingMode.Direction.Vertical,
+                    reversedSwipe = overlayReadingMode == ReadingMode.RIGHT_TO_LEFT,
+                    onSwipeForward = { viewer?.moveForward() },
+                    onSwipeBackward = { viewer?.moveBackward() },
                     onDismiss = viewModel::dismissTranslation,
                 )
             }

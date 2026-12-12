@@ -1,0 +1,190 @@
+package eu.kanade.tachiyomi.ui.reader.translate
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * 译图持久缓存（Boss 需求 2026-12-12：下次再看同一本日漫，
+ * 出来的是翻译过的内容，不用每页重新点翻译等几秒）。
+ *
+ * 键 = mangaId + chapterId + pageIndex：三者都是数据库稳定 id，
+ * 不随图源签名 URL 变化而失效（图片 URL hash 会因签名过期/换源
+ * 漂移，命中率不可控）。代价：图源若原地替换同章节图片，
+ * 缓存会短暂对不上——设置页可一键清空，文件名带管线版本号，
+ * OCR/翻译大改时升 [CACHE_VERSION] 整体失效旧缓存。
+ *
+ * 存 filesDir 私有目录（非 cacheDir：系统清缓存不会误删，
+ * Boss 要的是持久；卸载 App 时随之删除）。译图 JPEG q92
+ * （1488x2232 约 0.4~0.7MB，文字边缘可接受），上限 2GB
+ * 约三千页以上；超限按 lastModified LRU 淘汰，命中时 touch。
+ * 无文字页存空标记文件，避免每次重跑 OCR。
+ *
+ * 全部方法做文件 IO，调用方须在 IO 线程；内部 synchronized
+ * 防并发写/淘汰/清空互相踩。任何失败只记日志、降级为未命中，
+ * 绝不带崩阅读器。
+ */
+@Inject
+@SingleIn(AppScope::class)
+class TranslatedPageCache(
+    private val context: Context,
+) {
+
+    private val dir: File
+        get() = File(context.filesDir, DIR_NAME)
+
+    private fun imageFile(key: String) = File(dir, "v${CACHE_VERSION}_$key.jpg")
+
+    private fun noTextFile(key: String) = File(dir, "v${CACHE_VERSION}_$key.notext")
+
+    /** 命中返回译图 Bitmap（调用方负责 recycle），未命中/损坏返回 null。 */
+    @Synchronized
+    fun get(key: String): Bitmap? {
+        val file = imageFile(key)
+        if (!file.isFile || file.length() == 0L) return null
+        val bitmap = try {
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Decode cached translated page failed" }
+            null
+        }
+        if (bitmap == null) {
+            // 损坏文件删掉，下次重新翻译写入，不反复命中坏文件。
+            file.delete()
+            return null
+        }
+        // LRU touch：最近看过的页最后淘汰。
+        file.setLastModified(System.currentTimeMillis())
+        return bitmap
+    }
+
+    /** 该页之前判定无可译文字（纯图/全拟声），不用再跑 OCR。 */
+    @Synchronized
+    fun isNoText(key: String): Boolean {
+        val file = noTextFile(key)
+        if (!file.isFile) return false
+        file.setLastModified(System.currentTimeMillis())
+        return true
+    }
+
+    /**
+     * 写入译图并按上限淘汰。先写临时文件再改名，中途被杀
+     * 不留半截文件冒充命中。bitmap 由调用方保证写入期间不 recycle
+     * （VM 传的是副本）。
+     */
+    @Synchronized
+    fun put(key: String, bitmap: Bitmap) {
+        try {
+            dir.mkdirs()
+            val tmp = File(dir, "v${CACHE_VERSION}_$key.tmp")
+            FileOutputStream(tmp).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }
+            val target = imageFile(key)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            noTextFile(key).delete()
+            trimToLimit()
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Cache translated page failed" }
+        }
+    }
+
+    @Synchronized
+    fun putNoText(key: String) {
+        try {
+            dir.mkdirs()
+            val file = noTextFile(key)
+            if (!file.exists()) file.createNewFile()
+            file.setLastModified(System.currentTimeMillis())
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Cache no-text marker failed" }
+        }
+    }
+
+    /** 缓存总占用字节（设置页显示）。 */
+    @Synchronized
+    fun sizeBytes(): Long =
+        dir.listFiles()?.sumOf { it.length() } ?: 0L
+
+    /** 清空全部译文缓存（设置页按钮）。 */
+    @Synchronized
+    fun clear() {
+        try {
+            dir.listFiles()?.forEach { it.delete() }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Clear translated page cache failed" }
+        }
+    }
+
+    /** 单本漫画的缓存占用（设置页按本列出/删除）。 */
+    data class MangaUsage(
+        val mangaId: Long,
+        val bytes: Long,
+        val pages: Int,
+    )
+
+    /** 按漫画聚合占用，大的在前。文件名 v{版本}_{mangaId}-... 解析。 */
+    @Synchronized
+    fun usageByManga(): List<MangaUsage> {
+        val byManga = mutableMapOf<Long, Pair<Long, Int>>()
+        dir.listFiles()?.forEach { file ->
+            val mangaId = mangaIdOf(file.name) ?: return@forEach
+            val (bytes, pages) = byManga[mangaId] ?: (0L to 0)
+            byManga[mangaId] = (bytes + file.length()) to
+                (pages + if (file.name.endsWith(".jpg")) 1 else 0)
+        }
+        return byManga.map { (id, usage) -> MangaUsage(id, usage.first, usage.second) }
+            .sortedByDescending { it.bytes }
+    }
+
+    /** 只删某一本的翻译缓存（Boss 按本清除）。 */
+    @Synchronized
+    fun clearManga(mangaId: Long) {
+        try {
+            dir.listFiles()?.forEach { file ->
+                if (mangaIdOf(file.name) == mangaId) file.delete()
+            }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Clear manga translated cache failed" }
+        }
+    }
+
+    private fun mangaIdOf(fileName: String): Long? =
+        FILE_NAME_REGEX.matchEntire(fileName)?.groupValues?.get(1)?.toLongOrNull()
+
+    /** 超上限按 lastModified 从旧到新删，直到降回上限内。 */
+    private fun trimToLimit() {
+        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= MAX_BYTES) return
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (total <= MAX_BYTES) break
+            val length = file.length()
+            if (file.delete()) total -= length
+        }
+    }
+
+    companion object {
+        private const val DIR_NAME = "translated-pages"
+
+        /** 管线大改（OCR/嵌字/翻译质量）时 +1，旧缓存整体失效。 */
+        private const val CACHE_VERSION = 1
+
+        private const val JPEG_QUALITY = 92
+
+        /** 2GB 上限，设置页可见占用、可清空。 */
+        const val MAX_BYTES = 2L * 1024 * 1024 * 1024
+
+        private val FILE_NAME_REGEX = Regex("""v\d+_(-?\d+)-.+\.(jpg|notext)""")
+    }
+}

@@ -5,19 +5,16 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState as collectFlowAsState
 import androidx.compose.runtime.getValue
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.translate.CompositeTranslationEngine
-import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.CheckboxItem
@@ -175,7 +172,8 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         }
     }
 
-    // 日漫本地翻译：引擎切换 + 模型状态与下载（仅 Wi-Fi，下载后离线）。
+    // 日漫本地翻译：阅读设置只留引擎切换（看书时随手调）；
+    // 模型下载/译文缓存管理在全局设置「数据与存储 → 日漫翻译」。
     // Sakura 本地大模型译文自然（约 1.26GB 首次下载），ML Kit 兜底。
     // 新标签按 Boss 规矩用中文硬编码，不进 i18n。
     HeadingItem(MR.strings.pref_page_translation)
@@ -207,41 +205,10 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
             label = { Text("ML Kit（兜底）") },
         )
     }
-    val sakuraProgress by viewModel.sakuraDownloadProgress.collectFlowAsState()
-    if (sakuraProgress >= 0f) {
-        Text(
-            text = "Sakura 模型下载中 ${(sakuraProgress * 100).toInt()}%（约 1.26GB，仅 Wi-Fi）",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-    }
-    val translationModelState by viewModel.translationModelState.collectFlowAsState()
-    LaunchedEffect(Unit) { viewModel.refreshTranslationModelState() }
     Text(
-        text = stringResource(
-            when (translationModelState) {
-                TranslationEngine.ModelState.Downloaded ->
-                    MR.strings.translation_model_downloaded
-                TranslationEngine.ModelState.Downloading ->
-                    MR.strings.translation_model_downloading
-                TranslationEngine.ModelState.NeedsWifi ->
-                    MR.strings.translation_model_needs_wifi
-                TranslationEngine.ModelState.Unavailable ->
-                    MR.strings.translation_model_unavailable
-                else -> MR.strings.translation_model_not_downloaded
-            },
-        ),
+        text = "模型下载与译文缓存管理在全局设置「数据与存储 → 日漫翻译」",
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
     )
-    if (translationModelState == TranslationEngine.ModelState.NotDownloaded ||
-        translationModelState == TranslationEngine.ModelState.NeedsWifi
-    ) {
-        Button(
-            onClick = viewModel::downloadTranslationModel,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            Text(stringResource(MR.strings.action_download_translation_model))
-        }
-    }
 }
+

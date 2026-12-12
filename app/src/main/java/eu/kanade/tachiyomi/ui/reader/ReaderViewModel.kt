@@ -155,6 +155,11 @@ class ReaderViewModel(
     private var translationJob: Job? = null
     private var translatedPageKey: String? = null
 
+    // 译图模式开关：点「翻译」开启，点「看原图」/再点「翻译」关闭。
+    // 开启期间滑动翻页自动翻译新页（引擎熔断/tryLock 保证不排队卡死，
+    // 上一页推理未结束时新页直接走 ML Kit 兜底）。
+    private var translationModeActive = false
+
     /**
      * Ids of the manga and chapter the reader was launched with, taken from the activity intent.
      */
@@ -642,9 +647,14 @@ class ReaderViewModel(
             return
         }
 
-        // 翻页自动退出译图（同一页重复上报不算翻页）。
+        // 译图模式下翻页自动翻译新页；未开启则翻页退出译图
+        // （同一页重复上报不算翻页）。
         if (translatedPageKey != null && translatedPageKey != pageKey(page)) {
-            dismissTranslation()
+            if (translationModeActive) {
+                startTranslation(page)
+            } else {
+                dismissTranslation()
+            }
         }
 
         val selectedChapter = page.chapter
@@ -1046,17 +1056,42 @@ class ReaderViewModel(
         if (translationJob?.isActive == true) return
         val chapter = state.value.currentChapter ?: return
         val page = chapter.pages?.getOrNull(state.value.currentPage - 1) ?: return
-        if (page.status != Page.State.Ready || page.stream == null) {
-            mutableTranslationState.value = PageTranslationState.Error(TranslationError.PageNotReady)
-            return
-        }
+        translationModeActive = true
+        startTranslation(page)
+    }
+
+    private fun startTranslation(page: ReaderPage) {
+        // 取消上一页未完成的翻译；native 推理停不掉时靠引擎
+        // tryLock/熔断让本页走 ML Kit，不排队。
+        translationJob?.cancel()
+        val previous = mutableTranslationState.value as? PageTranslationState.Showing
         translatedPageKey = pageKey(page)
         mutableTranslationState.value = PageTranslationState.Translating
+        previous?.bitmap?.recycle()
+        val cacheKey = translationCacheKey(page)
         translationJob = viewModelScope.launch(Dispatchers.IO) {
             // 翻译的任何失败（包括 ORT/ML Kit 抛的 Error，如
             // UnsatisfiedLinkError、NoClassDefFoundError）都只能变成错误提示，
             // 绝不能带崩阅读器。native 层 SIGABRT 抓不住，靠 proguard keep 规则防。
             try {
+                // 持久缓存优先：下次再看同一本直接秒出译图，
+                // 不跑 OCR/Sakura；原图还没加载好也能出缓存。
+                val cached = mangaPageTranslator.cachedTranslatedPage(cacheKey)
+                if (cached != null) {
+                    mutableTranslationState.value =
+                        PageTranslationState.Showing(cached, "缓存命中 · 秒出")
+                    return@launch
+                }
+                if (mangaPageTranslator.isNoTextCached(cacheKey)) {
+                    mutableTranslationState.value =
+                        PageTranslationState.Error(TranslationError.NoTextFound)
+                    return@launch
+                }
+                if (page.status != Page.State.Ready || page.stream == null) {
+                    mutableTranslationState.value =
+                        PageTranslationState.Error(TranslationError.PageNotReady)
+                    return@launch
+                }
                 val bitmap = decodePageBitmap(page)
                 if (bitmap == null) {
                     mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
@@ -1067,13 +1102,29 @@ class ReaderViewModel(
                         val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
                         mutableTranslationState.value =
                             PageTranslationState.Showing(translated, result.diagnostics.format())
+                        // 后台写缓存不阻塞阅读：传副本防显示图被 recycle，
+                        // appScope 保证退出阅读器也写完，下次打开命中。
+                        val copy = translated.copy(
+                            translated.config ?: Bitmap.Config.ARGB_8888,
+                            false,
+                        )
+                        if (copy != null) {
+                            appScope.launch(Dispatchers.IO) {
+                                mangaPageTranslator.cacheTranslatedPage(cacheKey, copy)
+                                copy.recycle()
+                            }
+                        }
                     }
                     PageTranslationResult.ModelNotReady ->
                         mutableTranslationState.value =
                             PageTranslationState.Error(TranslationError.ModelNotReady)
-                    PageTranslationResult.NoTextFound ->
+                    PageTranslationResult.NoTextFound -> {
                         mutableTranslationState.value =
                             PageTranslationState.Error(TranslationError.NoTextFound)
+                        appScope.launch(Dispatchers.IO) {
+                            mangaPageTranslator.cacheNoText(cacheKey)
+                        }
+                    }
                     is PageTranslationResult.Failed ->
                         mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
                 }
@@ -1086,7 +1137,12 @@ class ReaderViewModel(
         }
     }
 
+    /** 译图缓存键：mangaId-chapterId-pageIndex，均为稳定数据库 id。 */
+    private fun translationCacheKey(page: ReaderPage): String =
+        "$mangaId-${page.chapter.chapter.id}-${page.index}"
+
     fun dismissTranslation() {
+        translationModeActive = false
         translationJob?.cancel()
         translationJob = null
         translatedPageKey = null

@@ -6,7 +6,13 @@ import android.net.NetworkCapabilities
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -57,6 +63,17 @@ class SakuraTranslationEngine(
 
     private val inferenceMutex = Mutex()
 
+    /**
+     * 熔断标记：一次推理超时后置 true，后续直接回退 ML Kit，
+     * 不再排队等可能卡死的 native 调用（真机实锤：全局转圈）。
+     * 后台 native 若最终返回，自动解除熔断。
+     */
+    @Volatile
+    private var inferencePoisoned = false
+
+    /** 推理跑在独立 scope，超时取消等待但不假装能停 native。 */
+    private val inferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     @Volatile
     private var model: LlamaModel? = null
 
@@ -88,42 +105,60 @@ class SakuraTranslationEngine(
     override suspend fun translate(texts: List<String>): List<String> {
         if (texts.isEmpty()) return texts
         if (!isModelReady()) return texts.map { "" }
-        return withContext(Dispatchers.Default) {
-            inferenceMutex.withLock {
-                try {
-                    val llama = loadModel() ?: return@withLock texts.map { "" }
-                    val prompt = SakuraPrompt.buildPrompt(texts)
-                    val params = InferenceParameters(prompt)
-                        .withTemperature(0.1f)
-                        // TODO(编译验证): withTopP 为 kherud 系 API 惯例名，
-                        // 官方 README 只实证 withTemperature/withStopStrings/
-                        // withNPredict；构建时若无此方法删掉本行，
-                        // temperature 0.1 已足够压随机性。
-                        .withTopP(0.3f)
-                        .withNPredict(maxPredictTokens(texts))
-                        .withStopStrings("<|im_end|>")
-                    val output = llama.complete(params)
-                    SakuraPrompt.parseOutput(output, texts.size)
-                        .map { it ?: "" }
-                } catch (e: Throwable) {
-                    // native 加载/推理 Error 也兜住，整批回退 ML Kit，
-                    // 不带崩阅读器（4.6.47 教训）。
-                    logcat(LogPriority.WARN, e) { "Sakura inference failed" }
+        if (inferencePoisoned) return texts.map { "" }
+        // 上一页推理还没结束（翻页连点）直接回退 ML Kit，
+        // 绝不排队等锁——排队就是全局转圈的来源之一。
+        if (!inferenceMutex.tryLock()) {
+            logcat(LogPriority.WARN) { "Sakura busy, ML Kit fallback" }
+            return texts.map { "" }
+        }
+        val deferred = inferenceScope.async {
+            try {
+                val llama = loadModel() ?: return@async texts.map { "" }
+                val prompt = SakuraPrompt.buildPrompt(texts)
+                val params = InferenceParameters(prompt)
+                    .withTemperature(0.1f)
+                    .withTopP(0.3f)
+                    .withNPredict(maxPredictTokens(texts))
+                    .withStopStrings("<|im_end|>", "<|endoftext|>")
+                val output = llama.complete(params)
+                SakuraPrompt.parseOutput(output, texts.size).map { it ?: "" }
+            } catch (e: Throwable) {
+                logcat(LogPriority.WARN, e) { "Sakura inference failed" }
+                texts.map { "" }
+            } finally {
+                inferenceMutex.unlock()
+                // native 最终返回（哪怕超时后）说明没真卡死，解除熔断。
+                inferencePoisoned = false
+            }
+        }
+        return try {
+            withTimeoutOrNull(INFERENCE_TIMEOUT_MS) { deferred.await() }
+                ?: run {
+                    // 超时：模型可能复读生成到上限或 native 卡住。
+                    // 熔断 Sakura，本页逐条回退 ML Kit，绝不无限转圈。
+                    inferencePoisoned = true
+                    logcat(LogPriority.WARN) {
+                        "Sakura inference timeout ${INFERENCE_TIMEOUT_MS}ms, circuit open"
+                    }
                     texts.map { "" }
                 }
-            }
+        } catch (e: CancellationException) {
+            // 用户翻页/退出取消等待；native 后台继续，锁由 finally 释放，
+            // 期间新请求 tryLock 失败走 ML Kit，不死锁。
+            throw e
         }
     }
 
     private fun maxPredictTokens(texts: List<String>): Int =
-        (texts.sumOf { it.length } * 2 + 64).coerceIn(128, 1024)
+        (texts.sumOf { it.length } * 2 + 64).coerceIn(256, 1536)
 
     private fun loadModel(): LlamaModel? {
         model?.let { return it }
         return try {
             val params = ModelParameters()
                 .setModel(modelFile.absolutePath)
-                .setCtxSize(2048)
+                .setCtxSize(4096)
             LlamaModel(params).also { model = it }
         } catch (e: Throwable) {
             logcat(LogPriority.WARN, e) { "Sakura model load failed" }
@@ -133,6 +168,13 @@ class SakuraTranslationEngine(
 
     /** 释放 native 内存（约 1.5GB）。切回 ML Kit 或内存紧张时调用。 */
     fun releaseModel() {
+        if (inferenceMutex.isLocked) {
+            // native 推理进行中关闭模型可能崩溃；标记熔断，
+            // 本次不释放，进程内常驻约 1.5GB，下次空闲再释放。
+            inferencePoisoned = true
+            logcat(LogPriority.WARN) { "Sakura busy, skip releaseModel" }
+            return
+        }
         try {
             model?.close()
         } catch (e: Throwable) {
@@ -257,6 +299,9 @@ class SakuraTranslationEngine(
     }
 
     companion object {
+        /** 整页推理超时熔断（正常一页约 4-6 秒）。 */
+        const val INFERENCE_TIMEOUT_MS = 15_000L
+
         const val MODEL_FILE_NAME = "sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf"
 
         /** Q5_K_S 约 1.26GB；下限留余量防截断文件误判就绪。 */

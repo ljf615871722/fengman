@@ -70,6 +70,19 @@ internal fun LastUpdatedBadge(epochMillis: Long?) {
     )
 }
 
+/** 自己汉化过的书（有译文缓存）角标，Boss 2026-12-12。 */
+@Composable
+internal fun TranslatedBadge(hasTranslation: Boolean) {
+    if (hasTranslation) {
+        Badge(
+            text = "译",
+            color = MaterialTheme.colorScheme.primaryContainer,
+            textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = RoundedCornerShape(50),
+        )
+    }
+}
+
 @PreviewLightDark
 @Composable
 private fun BadgePreview() {
