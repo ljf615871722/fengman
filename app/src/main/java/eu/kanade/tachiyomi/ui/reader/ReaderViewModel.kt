@@ -65,6 +65,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1069,6 +1070,9 @@ class ReaderViewModel(
         mutableTranslationState.value = PageTranslationState.Translating
         previous?.bitmap?.recycle()
         val cacheKey = translationCacheKey(page)
+        // p6：后台预载 Sakura，缓存命中页也载，下一页实时
+        // 翻译不现付模型加载的几秒。
+        mangaPageTranslator.preloadEngine()
         translationJob = viewModelScope.launch(Dispatchers.IO) {
             // 翻译的任何失败（包括 ORT/ML Kit 抛的 Error，如
             // UnsatisfiedLinkError、NoClassDefFoundError）都只能变成错误提示，
@@ -1087,6 +1091,9 @@ class ReaderViewModel(
                         PageTranslationState.Error(TranslationError.NoTextFound)
                     return@launch
                 }
+                // p6 防抖：连翻多页时只翻停下的那页，避免每页
+                // 都启动 OCR/推理抢 CPU（取消不掉 native 部分）。
+                delay(250)
                 if (page.status != Page.State.Ready || page.stream == null) {
                     mutableTranslationState.value =
                         PageTranslationState.Error(TranslationError.PageNotReady)
@@ -1097,7 +1104,14 @@ class ReaderViewModel(
                     mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
                     return@launch
                 }
-                when (val result = mangaPageTranslator.translatePage(bitmap)) {
+                // p6 总预算：整页翻译 15 秒必出结果（译图或
+                // 错误提示），转圈有上限。内层各段另有超时。
+                val result = withTimeoutOrNull(15_000L) {
+                    mangaPageTranslator.translatePage(bitmap)
+                } ?: PageTranslationResult.Failed(
+                    IllegalStateException("translation timeout"),
+                )
+                when (result) {
                     is PageTranslationResult.Success -> {
                         val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
                         mutableTranslationState.value =

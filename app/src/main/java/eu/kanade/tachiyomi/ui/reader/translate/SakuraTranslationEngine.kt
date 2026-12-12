@@ -151,20 +151,41 @@ class SakuraTranslationEngine(
     }
 
     private fun maxPredictTokens(texts: List<String>): Int =
-        (texts.sumOf { it.length } * 2 + 64).coerceIn(256, 1536)
+        (texts.sumOf { it.length } * 3 / 2 + 64).coerceIn(256, 1024)
 
     private fun loadModel(): LlamaModel? {
         model?.let { return it }
         return try {
             val params = ModelParameters()
                 .setModel(modelFile.absolutePath)
-                .setCtxSize(4096)
+                .setCtxSize(2048)
             LlamaModel(params).also { model = it }
         } catch (e: Throwable) {
             logcat(LogPriority.WARN, e) { "Sakura model load failed" }
             null
         }
     }
+
+    /**
+     * 后台预载模型（p6）：缓存命中秒出时模型还没加载，
+     * 下一页实时翻译要现付 1.26GB 加载+ctx 分配的几秒。
+     * 预载与推理共用 inferenceMutex（tryLock，忙则跳过），
+     * 不阻塞当前页。loadModel 内部已缓存，重复调用无成本。
+     */
+    fun preload() {
+        if (model != null || !isModelReady() || inferencePoisoned) return
+        if (!inferenceMutex.tryLock()) return
+        inferenceScope.launch {
+            try {
+                loadModel()
+            } finally {
+                inferenceMutex.unlock()
+            }
+        }
+    }
+
+    /** 模型文件是否已下载就绪（不触发下载）。 */
+    fun isDownloaded(): Boolean = isModelReady()
 
     /** 释放 native 内存（约 1.5GB）。切回 ML Kit 或内存紧张时调用。 */
     fun releaseModel() {
@@ -300,7 +321,7 @@ class SakuraTranslationEngine(
 
     companion object {
         /** 整页推理超时熔断（正常一页约 4-6 秒）。 */
-        const val INFERENCE_TIMEOUT_MS = 15_000L
+        const val INFERENCE_TIMEOUT_MS = 9_000L
 
         const val MODEL_FILE_NAME = "sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf"
 

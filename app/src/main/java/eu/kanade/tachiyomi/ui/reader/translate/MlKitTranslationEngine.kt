@@ -16,6 +16,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import kotlin.coroutines.resume
@@ -82,9 +83,13 @@ class MlKitTranslationEngine(
         }
         downloading = true
         return try {
-            translator
-                .downloadModelIfNeeded(DownloadConditions.Builder().requireWifi().build())
-                .awaitTask()
+            // p6：下载等待加超时，绝不无限转圈；超时按未就绪处理。
+            val done = withTimeoutOrNull(10_000L) {
+                translator
+                    .downloadModelIfNeeded(DownloadConditions.Builder().requireWifi().build())
+                    .awaitTask()
+            }
+            if (done == null) return false
             downloadedConfirmed = true
             true
         } catch (e: Exception) {
@@ -102,7 +107,7 @@ class MlKitTranslationEngine(
                 text
             } else {
                 try {
-                    translator.translate(text).awaitTask()
+                    withTimeoutOrNull(3_000L) { translator.translate(text).awaitTask() } ?: text
                 } catch (e: Exception) {
                     // 模型可能被系统清掉：下次 ensureModel 重下，不把"已下好"记死。
                     downloadedConfirmed = false

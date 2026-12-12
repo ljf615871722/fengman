@@ -57,15 +57,21 @@ class CompositeTranslationEngine(
 
     override suspend fun ensureModel(): Boolean {
         if (choice == EngineChoice.MlKit) return mlKit.ensureModel()
-        // Sakura 下不了不整页失败，ML Kit 能翻就先翻。
-        return sakura.ensureModel() || mlKit.ensureModel()
+        // p6：翻译途中绝不触发 1.26GB 模型下载（无超时，
+        // 转圈根源之一）；下载只走设置页。模型已就绪则后台
+        // 预载，下一页不现付加载时间；没下好直接 ML Kit 兜底。
+        if (sakura.isDownloaded()) {
+            sakura.preload()
+            return true
+        }
+        return mlKit.ensureModel()
     }
 
     override suspend fun translate(texts: List<String>): List<String> {
         if (choice == EngineChoice.MlKit) return mlKit.translate(texts)
         val sakuraResults = try {
             // 第二道熔断：Sakura 内部已有 15s 超时，这里 20s 兜底防任何挂起。
-            withTimeoutOrNull(20_000L) { sakura.translate(texts) } ?: texts.map { "" }
+            withTimeoutOrNull(11_000L) { sakura.translate(texts) } ?: texts.map { "" }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -80,6 +86,11 @@ class CompositeTranslationEngine(
             merged[index] = fallback.getOrElse(i) { texts[index] }
         }
         return merged
+    }
+
+    /** 后台预载 Sakura（已下载才载，不触发下载）。 */
+    fun preloadSakura() {
+        if (choice == EngineChoice.Sakura && sakura.isDownloaded()) sakura.preload()
     }
 
     /** 设置页下载按钮：按当前选择下对应模型。 */

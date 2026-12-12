@@ -6,6 +6,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
@@ -89,6 +91,10 @@ class MangaPageTranslator(
     private val pageCache: TranslatedPageCache,
 ) {
 
+    // p6：OCR native 调用取消不掉，翻页连点会堆积抢 CPU
+    // 拖慢当前页。tryLock 拿不到就跳过漫画 OCR 走 ML Kit。
+    private val ocrMutex = Mutex()
+
     suspend fun translatePage(bitmap: Bitmap): PageTranslationResult {
         if (!engine.ensureModel()) return PageTranslationResult.ModelNotReady
         return try {
@@ -155,7 +161,13 @@ class MangaPageTranslator(
         var mangaFiltered = 0
         var mangaError: String? = null
         val mangaLines = try {
-            val raw = mangaOcr.recognize(bitmap)
+            if (!ocrMutex.tryLock()) throw IllegalStateException("OCR busy")
+            val raw = try {
+                withTimeoutOrNull(5_000L) { mangaOcr.recognize(bitmap) }
+                    ?: throw IllegalStateException("OCR timeout")
+            } finally {
+                ocrMutex.unlock()
+            }
             mangaDetected = raw.size
             val result = filterLines(raw)
             mangaFiltered = result.filteredCount
@@ -184,7 +196,7 @@ class MangaPageTranslator(
             )
         }
         logcat(LogPriority.WARN) { "Manga OCR empty, falling back to ML Kit OCR" }
-        val mlKitRaw = mlKitOcr.recognize(bitmap)
+        val mlKitRaw = withTimeoutOrNull(4_000L) { mlKitOcr.recognize(bitmap) } ?: emptyList()
         val mlKitResult = filterLines(mlKitRaw)
         val mlKitLines = mlKitResult.kept
         logcat(LogPriority.INFO) { "ML Kit OCR kept ${mlKitLines.size} lines" }
@@ -202,6 +214,11 @@ class MangaPageTranslator(
                 blocks = 0,
             ),
         )
+    }
+
+    /** 后台预载 Sakura 模型（缓存命中页也调，下一页不现付加载）。 */
+    fun preloadEngine() {
+        (engine as? CompositeTranslationEngine)?.preloadSakura()
     }
 
     /** 模型状态透传给设置页。 */
