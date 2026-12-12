@@ -1188,4 +1188,17 @@
     <string name="action_author_list_view">List view</string>
     <string name="action_single_column_view">Single-column view</string>
     <string name="action_group_filter">Filter within group</string>
+    <!-- 日漫本地翻译 P0 -->
+    <string name="action_translate_page">Translate</string>
+    <string name="action_show_original_page">Original</string>
+    <string name="pref_page_translation">Page translation (Japanese to Chinese, on-device)</string>
+    <string name="translation_model_downloaded">Translation model downloaded. Works offline.</string>
+    <string name="translation_model_downloading">Downloading translation model…</string>
+    <string name="translation_model_not_downloaded">Translation model not downloaded yet (about 60 MB, Wi-Fi only).</string>
+    <string name="translation_model_needs_wifi">Translation model not downloaded. Connect to Wi-Fi to download it.</string>
+    <string name="translation_model_unavailable">On-device translation is unavailable on this device.</string>
+    <string name="action_download_translation_model">Download model</string>
+    <string name="translation_model_not_ready">Translation model is not ready. Download it over Wi-Fi in reader settings.</string>
+    <string name="translation_no_text_found">No Japanese text recognized on this page.</string>
+    <string name="translation_page_not_ready">This page has not finished loading yet.</string>
 </resources>

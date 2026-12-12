@@ -37,8 +37,8 @@ android {
     defaultConfig {
         applicationId = "app.mihon"
 
-        versionCode = 87
-        versionName = "4.6.45"
+        versionCode = 88
+        versionName = "4.6.46"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
@@ -297,6 +297,9 @@ dependencies {
     implementation(libs.image.decoder)
 
     implementation(libs.webgpuviewer)
+    // 日漫本地翻译 P0：ML Kit 日文 OCR（打包版）+ 端侧翻译（模型按需下载）
+    implementation(libs.mlkit.text.recognition.japanese)
+    implementation(libs.mlkit.translate)
 
     // UI libraries
     implementation(libs.material)

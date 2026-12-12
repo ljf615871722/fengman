@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
+import eu.kanade.tachiyomi.ui.reader.translate.MangaPageTranslator
+import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
 import eu.kanade.tachiyomi.ui.reader.viewer.LongStripSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.NavigationSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.Preference
 import kotlin.time.Duration.Companion.seconds
 
@@ -40,7 +43,28 @@ class ReaderSettingsViewModel(
     private val readerViewModel: ReaderViewModel,
     val preferences: ReaderPreferences,
     private val basePreferences: BasePreferences,
+    private val mangaPageTranslator: MangaPageTranslator,
 ) : ViewModel() {
+
+    // 日漫本地翻译 P0：翻译模型状态（设置页显示/下载）。null = 还没查完。
+    private val mutableTranslationModelState =
+        MutableStateFlow<TranslationEngine.ModelState?>(null)
+    val translationModelState: StateFlow<TranslationEngine.ModelState?> =
+        mutableTranslationModelState
+
+    fun refreshTranslationModelState() {
+        viewModelScope.launch {
+            mutableTranslationModelState.value = mangaPageTranslator.modelState()
+        }
+    }
+
+    fun downloadTranslationModel() {
+        viewModelScope.launch {
+            mutableTranslationModelState.value = TranslationEngine.ModelState.Downloading
+            mangaPageTranslator.downloadModel()
+            mutableTranslationModelState.value = mangaPageTranslator.modelState()
+        }
+    }
 
     val mangaFlow = readerViewModel.state
         .map { it.manga }

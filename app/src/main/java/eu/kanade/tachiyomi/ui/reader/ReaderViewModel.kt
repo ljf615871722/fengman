@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.runtime.Immutable
@@ -45,6 +46,9 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
+import eu.kanade.tachiyomi.ui.reader.translate.MangaPageTranslator
+import eu.kanade.tachiyomi.ui.reader.translate.PageTranslationResult
+import eu.kanade.tachiyomi.ui.reader.translate.TranslatedPageRenderer
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.util.chapter.filterDownloaded
@@ -128,6 +132,7 @@ class ReaderViewModel(
     private val coverCache: CoverCache,
     private val chapterCache: ChapterCache,
     private val downloadCache: DownloadCache,
+    private val mangaPageTranslator: MangaPageTranslator,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -143,6 +148,12 @@ class ReaderViewModel(
 
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
+
+    // 日漫本地翻译 P0：译图状态独立成流，不进 State，避免 Bitmap 参与 State 拷贝比较。
+    private val mutableTranslationState = MutableStateFlow<PageTranslationState>(PageTranslationState.Idle)
+    val translationState = mutableTranslationState.asStateFlow()
+    private var translationJob: Job? = null
+    private var translatedPageKey: String? = null
 
     /**
      * Ids of the manga and chapter the reader was launched with, taken from the activity intent.
@@ -631,6 +642,11 @@ class ReaderViewModel(
             return
         }
 
+        // 翻页自动退出译图（同一页重复上报不算翻页）。
+        if (translatedPageKey != null && translatedPageKey != pageKey(page)) {
+            dismissTranslation()
+        }
+
         val selectedChapter = page.chapter
         val pages = selectedChapter.pages ?: return
         activeChapter = selectedChapter
@@ -1017,6 +1033,84 @@ class ReaderViewModel(
         mutableState.update { it.copy(dialog = Dialog.OrientationModeSelect) }
     }
 
+    /**
+     * 日漫本地翻译 P0：翻译当前页并显示译图；已在显示译图时再点则切回原图。
+     * 取图走当前页的 stream（与 saveImage 同源，下载/在线/本地章节都适用），
+     * 解码上限 2400px 长边，OCR 和嵌字都在 IO 线程，图片不出手机。
+     */
+    fun toggleTranslateCurrentPage() {
+        if (mutableTranslationState.value is PageTranslationState.Showing) {
+            dismissTranslation()
+            return
+        }
+        if (translationJob?.isActive == true) return
+        val chapter = state.value.currentChapter ?: return
+        val page = chapter.pages?.getOrNull(state.value.currentPage - 1) ?: return
+        if (page.status != Page.State.Ready || page.stream == null) {
+            mutableTranslationState.value = PageTranslationState.Error(TranslationError.PageNotReady)
+            return
+        }
+        translatedPageKey = pageKey(page)
+        mutableTranslationState.value = PageTranslationState.Translating
+        translationJob = viewModelScope.launch(Dispatchers.IO) {
+            val bitmap = decodePageBitmap(page)
+            if (bitmap == null) {
+                mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
+                return@launch
+            }
+            when (val result = mangaPageTranslator.translatePage(bitmap)) {
+                is PageTranslationResult.Success -> {
+                    val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
+                    mutableTranslationState.value = PageTranslationState.Showing(translated)
+                }
+                PageTranslationResult.ModelNotReady ->
+                    mutableTranslationState.value =
+                        PageTranslationState.Error(TranslationError.ModelNotReady)
+                PageTranslationResult.NoTextFound ->
+                    mutableTranslationState.value =
+                        PageTranslationState.Error(TranslationError.NoTextFound)
+                is PageTranslationResult.Failed ->
+                    mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
+            }
+        }
+    }
+
+    fun dismissTranslation() {
+        translationJob?.cancel()
+        translationJob = null
+        translatedPageKey = null
+        val showing = mutableTranslationState.value as? PageTranslationState.Showing
+        mutableTranslationState.value = PageTranslationState.Idle
+        showing?.bitmap?.recycle()
+    }
+
+    /** UI 提示完错误后清掉，避免重组时重复弹。 */
+    fun consumeTranslationError() {
+        if (mutableTranslationState.value is PageTranslationState.Error) {
+            mutableTranslationState.value = PageTranslationState.Idle
+        }
+    }
+
+    private fun pageKey(page: ReaderPage): String =
+        "${page.chapter.chapter.id}-${page.index}"
+
+    private fun decodePageBitmap(page: ReaderPage): Bitmap? {
+        val streamProvider = page.stream ?: return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            streamProvider().use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_TRANSLATE_DIMENSION) {
+                sample *= 2
+            }
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            streamProvider().use { BitmapFactory.decodeStream(it, null, options) }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Decode page bitmap for translation failed" }
+            null
+        }
+    }
+
     fun openPageDialog(page: ReaderPage) {
         mutableState.update { it.copy(dialog = Dialog.PageActions(page)) }
     }
@@ -1134,6 +1228,20 @@ class ReaderViewModel(
         }
     }
 
+    sealed interface PageTranslationState {
+        data object Idle : PageTranslationState
+        data object Translating : PageTranslationState
+        data class Showing(val bitmap: Bitmap) : PageTranslationState
+        data class Error(val kind: TranslationError) : PageTranslationState
+    }
+
+    enum class TranslationError {
+        ModelNotReady,
+        NoTextFound,
+        PageNotReady,
+        Failed,
+    }
+
     enum class SetAsCoverResult {
         Success,
         AddToLibraryFirst,
@@ -1221,6 +1329,9 @@ class ReaderViewModel(
 }
 
 private val PROGRESS_SAVE_DELAY = 2.seconds
+
+/** 日漫本地翻译取图长边上限（px）：够 OCR 用，又不至于大图吃内存。 */
+private const val MAX_TRANSLATE_DIMENSION = 2400
 
 /**
  * V4.4: 高清连续竖屏的滚动位置 - 见 [ReaderViewModel.savedContinuousScroll]。documentY 是

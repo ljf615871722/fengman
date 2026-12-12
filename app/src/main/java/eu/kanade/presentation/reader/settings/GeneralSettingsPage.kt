@@ -4,15 +4,23 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState as collectFlowAsState
 import androidx.compose.runtime.getValue
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.CheckboxItem
+import tachiyomi.presentation.core.components.HeadingItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -163,6 +171,38 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
                     label = { Text(stringResource(labelRes)) },
                 )
             }
+        }
+    }
+
+    // 日漫本地翻译 P0：模型状态与下载（仅 Wi-Fi，下载后离线；见 MlKitTranslationEngine）。
+    HeadingItem(MR.strings.pref_page_translation)
+    val translationModelState by viewModel.translationModelState.collectFlowAsState()
+    LaunchedEffect(Unit) { viewModel.refreshTranslationModelState() }
+    Text(
+        text = stringResource(
+            when (translationModelState) {
+                TranslationEngine.ModelState.Downloaded ->
+                    MR.strings.translation_model_downloaded
+                TranslationEngine.ModelState.Downloading ->
+                    MR.strings.translation_model_downloading
+                TranslationEngine.ModelState.NeedsWifi ->
+                    MR.strings.translation_model_needs_wifi
+                TranslationEngine.ModelState.Unavailable ->
+                    MR.strings.translation_model_unavailable
+                else -> MR.strings.translation_model_not_downloaded
+            },
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+    if (translationModelState == TranslationEngine.ModelState.NotDownloaded ||
+        translationModelState == TranslationEngine.ModelState.NeedsWifi
+    ) {
+        Button(
+            onClick = viewModel::downloadTranslationModel,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Text(stringResource(MR.strings.action_download_translation_model))
         }
     }
 }

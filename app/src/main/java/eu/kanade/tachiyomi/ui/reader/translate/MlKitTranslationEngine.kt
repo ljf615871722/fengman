@@ -1,0 +1,163 @@
+package eu.kanade.tachiyomi.ui.reader.translate
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.google.android.gms.tasks.Task
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
+import com.google.mlkit.nl.translate.TranslatorOptions
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.suspendCancellableCoroutine
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * ML Kit 端侧翻译（日→中），P0 的 [TranslationEngine] 实现。
+ *
+ * 与 data 层的 LocalTranslator 同一套规矩（Boss 定的）：
+ * - 模型按需下载、仅 Wi-Fi（先查本机是不是 Wi-Fi，再让 DownloadConditions
+ *   requireWifi 兜底），绝不打包进 APK；日文+中文模型各约 30MB，
+ *   下好后完全离线；
+ * - 没装 Google Play 服务或模型下不了时返回状态/ false，不抛给 UI；
+ * - Task 用 suspendCancellableCoroutine 桥成挂起函数，不另加协程依赖。
+ *
+ * 注意：ML Kit 逐句翻、无上下文，质量只是"看懂剧情"。换 SakuraLLM 时
+ * 新写一个实现类替换注入即可，[MangaPageTranslator] 不用改。
+ */
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+class MlKitTranslationEngine(
+    private val context: Context,
+) : TranslationEngine {
+
+    private val translator: Translator by lazy {
+        val options = TranslatorOptions.Builder()
+            .setSourceLanguage(TranslateLanguage.JAPANESE)
+            .setTargetLanguage(TranslateLanguage.CHINESE)
+            .build()
+        Translation.getClient(options)
+    }
+
+    @Volatile
+    private var downloading = false
+
+    @Volatile
+    private var downloadedConfirmed = false
+
+    private var playServicesAvailable: Boolean? = null
+
+    override suspend fun modelState(): TranslationEngine.ModelState {
+        if (!isPlayServicesAvailable()) return TranslationEngine.ModelState.Unavailable
+        if (downloading) return TranslationEngine.ModelState.Downloading
+        if (downloadedConfirmed) return TranslationEngine.ModelState.Downloaded
+        val ja = isModelDownloaded(TranslateLanguage.JAPANESE)
+        val zh = isModelDownloaded(TranslateLanguage.CHINESE)
+        return if (ja && zh) {
+            downloadedConfirmed = true
+            TranslationEngine.ModelState.Downloaded
+        } else if (isWifiConnected()) {
+            TranslationEngine.ModelState.NotDownloaded
+        } else {
+            TranslationEngine.ModelState.NeedsWifi
+        }
+    }
+
+    override suspend fun ensureModel(): Boolean {
+        if (!isPlayServicesAvailable()) return false
+        if (downloadedConfirmed) return true
+        if (!isWifiConnected()) {
+            // 可能早已下好（比如标题翻译时下过），查一次再决定要不要报没 Wi-Fi。
+            return modelState() == TranslationEngine.ModelState.Downloaded
+        }
+        downloading = true
+        return try {
+            translator
+                .downloadModelIfNeeded(DownloadConditions.Builder().requireWifi().build())
+                .awaitTask()
+            downloadedConfirmed = true
+            true
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "ML Kit ja->zh model download failed" }
+            false
+        } finally {
+            downloading = false
+        }
+    }
+
+    override suspend fun translate(texts: List<String>): List<String> {
+        if (texts.isEmpty()) return texts
+        return texts.map { text ->
+            if (text.isBlank()) {
+                text
+            } else {
+                try {
+                    translator.translate(text).awaitTask()
+                } catch (e: Exception) {
+                    // 模型可能被系统清掉：下次 ensureModel 重下，不把"已下好"记死。
+                    downloadedConfirmed = false
+                    logcat(LogPriority.WARN, e) { "ML Kit translate failed" }
+                    text
+                }
+            }
+        }
+    }
+
+    private suspend fun isModelDownloaded(language: String): Boolean {
+        return try {
+            val model = TranslateRemoteModel.Builder(language).build()
+            RemoteModelManager.getInstance().isModelDownloaded(model).awaitTask()
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "ML Kit isModelDownloaded failed ($language)" }
+            false
+        }
+    }
+
+    /** 手机有没有 Google Play 服务（ML Kit 模型要靠它下载）。与 LocalTranslator 同法。 */
+    private fun isPlayServicesAvailable(): Boolean {
+        playServicesAvailable?.let { return it }
+        val available = try {
+            val info = context.packageManager.getPackageInfo(
+                "com.google.android.gms",
+                PackageManager.PackageInfoFlags.of(0),
+            )
+            info.applicationInfo?.enabled == true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+        playServicesAvailable = available
+        return available
+    }
+
+    private fun isWifiConnected(): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    /** Task → 挂起函数（与 LocalTranslator 同款；协程取消时 Task 继续跑，结果忽略）。 */
+    private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
+        addOnSuccessListener { result ->
+            if (cont.isActive) cont.resume(result)
+        }
+        addOnFailureListener { e ->
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+        addOnCanceledListener {
+            if (cont.isActive) cont.cancel()
+        }
+    }
+}

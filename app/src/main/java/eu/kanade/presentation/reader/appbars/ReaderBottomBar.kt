@@ -10,6 +10,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,9 @@ fun ReaderBottomBar(
     cropEnabled: Boolean,
     onClickCropBorder: () -> Unit,
     onClickSettings: () -> Unit,
+    // 日漫本地翻译 P0：底栏"翻译"入口，显示译图时高亮。
+    translateActive: Boolean = false,
+    onClickTranslate: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 枫漫 V4.1：半透明 surface 底 + 淡描边平铺卡；图标统一用实色 onSurfaceVariant，
@@ -85,6 +90,17 @@ fun ReaderBottomBar(
                 Icon(
                     imageVector = if (cropEnabled) MaterialSymbols.Rounded.Crop else CustomMaterialSymbols.Rounded.CropOff,
                     contentDescription = stringResource(MR.strings.pref_crop_borders),
+                )
+            }
+
+            TextButton(onClick = onClickTranslate) {
+                Text(
+                    text = stringResource(MR.strings.action_translate_page),
+                    color = if (translateActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        iconColor
+                    },
                 )
             }
 

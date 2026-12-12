@@ -74,6 +74,7 @@ import eu.kanade.presentation.reader.ReaderNavigationOverlayState
 import eu.kanade.presentation.reader.ReaderPageActionsDialog
 import eu.kanade.presentation.reader.ReaderPageIndicator
 import eu.kanade.presentation.reader.ReadingModeSelectDialog
+import eu.kanade.presentation.reader.TranslatedPageOverlay
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.components.ChapterNavigatorType
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
@@ -90,6 +91,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
+import eu.kanade.tachiyomi.ui.reader.translate.MangaPageTranslator
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
@@ -140,9 +142,11 @@ class ReaderActivity : BaseActivity() {
 
     @Inject private lateinit var preferences: BasePreferences
 
+    @Inject private lateinit var mangaPageTranslator: MangaPageTranslator
+
     val viewModel by viewModels<ReaderViewModel> { graph.viewModelFactory }
     val settingsViewModel by viewModels<ReaderSettingsViewModel> {
-        viewModelFactory { initializer { ReaderSettingsViewModel(viewModel, readerPreferences, preferences) } }
+        viewModelFactory { initializer { ReaderSettingsViewModel(viewModel, readerPreferences, preferences, mangaPageTranslator) } }
     }
     private var assistUrl: String? = null
 
@@ -262,6 +266,32 @@ class ReaderActivity : BaseActivity() {
                 ReaderNavigationOverlay(state = navigationOverlayState)
 
                 AppBars(state = state)
+
+                // 日漫本地翻译 P0：译图覆盖层（翻页自动退出，见 ReaderViewModel）。
+                val translationState by viewModel.translationState.collectAsState()
+                LaunchedEffect(translationState) {
+                    val error = translationState as? ReaderViewModel.PageTranslationState.Error
+                    if (error != null) {
+                        toast(
+                            when (error.kind) {
+                                ReaderViewModel.TranslationError.ModelNotReady ->
+                                    MR.strings.translation_model_not_ready
+                                ReaderViewModel.TranslationError.NoTextFound ->
+                                    MR.strings.translation_no_text_found
+                                ReaderViewModel.TranslationError.PageNotReady ->
+                                    MR.strings.translation_page_not_ready
+                                ReaderViewModel.TranslationError.Failed ->
+                                    MR.strings.translation_failed
+                            },
+                        )
+                        viewModel.consumeTranslationError()
+                    }
+                }
+                TranslatedPageOverlay(
+                    bitmap = (translationState as? ReaderViewModel.PageTranslationState.Showing)?.bitmap,
+                    isTranslating = translationState is ReaderViewModel.PageTranslationState.Translating,
+                    onDismiss = viewModel::dismissTranslation,
+                )
             }
 
             if (state.isLoadingAdjacentChapter) {
@@ -611,6 +641,9 @@ class ReaderActivity : BaseActivity() {
                 menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
             },
             onClickSettings = viewModel::openSettingsDialog,
+            translateActive = viewModel.translationState.collectAsState().value
+                is ReaderViewModel.PageTranslationState.Showing,
+            onClickTranslate = viewModel::toggleTranslateCurrentPage,
 
             // 悬浮快调入口已移除：亮度在正规阅读设置的「滤镜」页，背景主题/全屏在「常规」页，
             // 上一章/下一章走阅读器既有的章节导航器，无需再在页面边缘放悬浮按钮。

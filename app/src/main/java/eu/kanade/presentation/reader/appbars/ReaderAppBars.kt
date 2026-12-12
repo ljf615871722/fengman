@@ -74,6 +74,8 @@ fun ReaderAppBars(
     cropEnabled: Boolean,
     onClickCropBorder: () -> Unit,
     onClickSettings: () -> Unit,
+    translateActive: Boolean = false,
+    onClickTranslate: () -> Unit = {},
 
     // V4.4: 阅读页快调入口（默认关闭，调用方按需开启）
     showQuickSettings: Boolean = false,
@@ -179,6 +181,8 @@ fun ReaderAppBars(
                     cropEnabled = cropEnabled,
                     onClickCropBorder = onClickCropBorder,
                     onClickSettings = onClickSettings,
+                    translateActive = translateActive,
+                    onClickTranslate = onClickTranslate,
                 )
             }
         }
