@@ -91,3 +91,13 @@
     public <init>();
     public void destroy();
 }
+
+# ONNX Runtime (manga OCR): libonnxruntime4j_jni.so looks up ai.onnxruntime
+# classes/methods from native code by literal name (FindClass/GetMethodID,
+# e.g. TensorInfo construction in convertToTensorInfo during OrtSession.run).
+# R8 shrinking removes members with no Java caller, the lookup returns null and
+# the process dies with SIGABRT (JNI DETECTED ERROR: mid == null) on first use
+# in release builds. The onnxruntime-android AAR's consumer rules only keep
+# the telemetry classes, so the app must keep the whole package itself.
+# Official recommendation: microsoft/onnxruntime docs/build/android.md
+-keep class ai.onnxruntime.** { *; }

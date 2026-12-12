@@ -5,6 +5,7 @@ import android.graphics.Rect
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
@@ -69,17 +70,26 @@ class MangaPageTranslator(
                 )
             }
             PageTranslationResult.Success(blocks)
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Error 也要兜住（UnsatisfiedLinkError/NoClassDefFoundError 等），
+            // 变成 Failed 让 UI 弹提示，不要带崩阅读器。
             logcat(LogPriority.WARN, e) { "Manga page translation failed" }
             PageTranslationResult.Failed(e)
         }
     }
 
-    /** 漫画 OCR 优先；抛异常（模型加载/ORT 失败）时回退 ML Kit，不整页失败。 */
+    /**
+     * 漫画 OCR 优先；失败时回退 ML Kit，不整页失败。ORT 加载/链接类 Error
+     * （UnsatisfiedLinkError、NoClassDefFoundError）同样回退。
+     */
     private suspend fun recognizeWithFallback(bitmap: Bitmap): List<OcrLine> {
         return try {
             mangaOcr.recognize(bitmap)
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
             logcat(LogPriority.WARN, e) { "Manga OCR failed, falling back to ML Kit OCR" }
             mlKitOcr.recognize(bitmap)
         }

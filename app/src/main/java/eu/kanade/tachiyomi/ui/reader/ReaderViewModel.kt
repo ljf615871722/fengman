@@ -1053,24 +1053,34 @@ class ReaderViewModel(
         translatedPageKey = pageKey(page)
         mutableTranslationState.value = PageTranslationState.Translating
         translationJob = viewModelScope.launch(Dispatchers.IO) {
-            val bitmap = decodePageBitmap(page)
-            if (bitmap == null) {
-                mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
-                return@launch
-            }
-            when (val result = mangaPageTranslator.translatePage(bitmap)) {
-                is PageTranslationResult.Success -> {
-                    val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
-                    mutableTranslationState.value = PageTranslationState.Showing(translated)
-                }
-                PageTranslationResult.ModelNotReady ->
-                    mutableTranslationState.value =
-                        PageTranslationState.Error(TranslationError.ModelNotReady)
-                PageTranslationResult.NoTextFound ->
-                    mutableTranslationState.value =
-                        PageTranslationState.Error(TranslationError.NoTextFound)
-                is PageTranslationResult.Failed ->
+            // 翻译的任何失败（包括 ORT/ML Kit 抛的 Error，如
+            // UnsatisfiedLinkError、NoClassDefFoundError）都只能变成错误提示，
+            // 绝不能带崩阅读器。native 层 SIGABRT 抓不住，靠 proguard keep 规则防。
+            try {
+                val bitmap = decodePageBitmap(page)
+                if (bitmap == null) {
                     mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
+                    return@launch
+                }
+                when (val result = mangaPageTranslator.translatePage(bitmap)) {
+                    is PageTranslationResult.Success -> {
+                        val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
+                        mutableTranslationState.value = PageTranslationState.Showing(translated)
+                    }
+                    PageTranslationResult.ModelNotReady ->
+                        mutableTranslationState.value =
+                            PageTranslationState.Error(TranslationError.ModelNotReady)
+                    PageTranslationResult.NoTextFound ->
+                        mutableTranslationState.value =
+                            PageTranslationState.Error(TranslationError.NoTextFound)
+                    is PageTranslationResult.Failed ->
+                        mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logcat(LogPriority.ERROR, e) { "Manga page translation crashed" }
+                mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
             }
         }
     }
