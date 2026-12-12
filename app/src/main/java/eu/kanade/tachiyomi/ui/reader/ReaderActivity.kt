@@ -290,6 +290,7 @@ class ReaderActivity : BaseActivity() {
                 TranslatedPageOverlay(
                     bitmap = (translationState as? ReaderViewModel.PageTranslationState.Showing)?.bitmap,
                     isTranslating = translationState is ReaderViewModel.PageTranslationState.Translating,
+                    diagnostics = (translationState as? ReaderViewModel.PageTranslationState.Showing)?.diagnostics,
                     onDismiss = viewModel::dismissTranslation,
                 )
             }

@@ -30,7 +30,7 @@ import kotlin.math.sqrt
  * assets/manga-ocr/，ONNX Runtime 端侧推理，图片不出手机。
  *
  * 管线照模型卡与官方示例（examples/onnx_openvino.py）复刻：
- * - 检测：长边缩到 960（长条图按 3:4 页像素预算），边长取 32 倍数，
+ * - 检测：上下分半重叠 15%、每半长边 1280（长条图按 3:4 页像素预算），边长取 32 倍数，
  *   BGR 通道序 + ImageNet mean/std 归一化（官方示例用 cv2 读图不转 RGB，
  *   这里照抄，不自作主张改通道序）；
  * - DB 后处理：thresh=0.15、box_thresh=0.25、unclip_ratio=1.5（模型卡推荐值；
@@ -81,7 +81,7 @@ class PpOcrMangaEngine(
 
     override suspend fun recognize(bitmap: Bitmap): List<OcrLine> = withContext(Dispatchers.Default) {
         val boxes = detect(bitmap)
-        val lines = boxes.mapNotNull { box -> recognizeLine(bitmap, box) }
+        val lines = boxes.mapNotNull { box -> recognizeLine(bitmap, box.rect) }
         // 诊断日志：真机再出空结果时能分清是检测没框还是识别没字。
         logcat(LogPriority.INFO) {
             "Manga OCR: ${bitmap.width}x${bitmap.height} page, " +
@@ -92,8 +92,54 @@ class PpOcrMangaEngine(
 
     // ---------- 检测 ----------
 
-    /** 返回原图坐标系下的文字行矩形（已 unclip 外扩）。 */
-    private fun detect(bitmap: Bitmap): List<Rect> {
+    /** 检测框 + 域内平均概率（分块合并去重、限框数时按它排序）。 */
+    private data class DetBox(val rect: Rect, val score: Float)
+
+    /**
+     * 分块检测：整页上下两半、重叠 15%，每半长边 1280 分别检测再合并去重。
+     * 2026-12-12 本地合成整页实测（1500×2250 与 2000×3000、多气泡/小字/
+     * 日历数字）：整页 960 出 30–45 框（数字行碎成一片），分半 1280 出
+     * 21–23 框最干净、GT 全命中；代价本地总耗时约 1.0s→2.3s。
+     * 有效分辨率约整页 960 的 1.9 倍，治小字漏检。长条图同样分半，
+     * 每半仍走像素预算缩放。
+     */
+    private fun detect(bitmap: Bitmap): List<DetBox> {
+        val pageH = bitmap.height
+        val overlap = (pageH * TILE_OVERLAP_RATIO).toInt()
+        val mid = pageH / 2
+        val tiles = listOf(
+            0 to min(pageH, mid + overlap / 2),
+            max(0, mid - overlap / 2) to pageH,
+        )
+        val all = tiles.flatMap { (top, bottom) ->
+            val tile = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bottom - top)
+            try {
+                detectTile(tile).map { box ->
+                    DetBox(Rect(box.rect).apply { offset(0, top) }, box.score)
+                }
+            } finally {
+                tile.recycle()
+            }
+        }
+        // 重叠区同一行会被检两次：IoU>0.5 留分数高的。
+        val deduped = mutableListOf<DetBox>()
+        for (box in all.sortedByDescending { it.score }) {
+            if (deduped.none { iou(it.rect, box.rect) > 0.5f }) deduped += box
+        }
+        // 框数上限保护：rec 逐行跑，框爆了真机耗时失控；按分数截断。
+        return deduped.take(MAX_DET_BOXES)
+    }
+
+    private fun iou(a: Rect, b: Rect): Float {
+        val inter = Rect(a)
+        if (!inter.intersect(b)) return 0f
+        val interArea = inter.width().toFloat() * inter.height()
+        val unionArea = a.width().toFloat() * a.height() + b.width().toFloat() * b.height() - interArea
+        return if (unionArea > 0) interArea / unionArea else 0f
+    }
+
+    /** 单块检测，返回块坐标系下的文字行矩形（已 unclip 外扩）。 */
+    private fun detectTile(bitmap: Bitmap): List<DetBox> {
         val pageW = bitmap.width
         val pageH = bitmap.height
         val ratio = if (max(pageW, pageH).toFloat() / min(pageW, pageH) > 2f) {
@@ -132,10 +178,10 @@ class PpOcrMangaEngine(
      * DB 后处理（无 OpenCV 版）：二值化 → 连通域 → 域内平均概率过滤 →
      * 包围盒按 unclip 距离外扩 → 缩回原图坐标。
      */
-    private fun dbPostProcess(pred: FloatArray, rw: Int, rh: Int, pageW: Int, pageH: Int): List<Rect> {
+    private fun dbPostProcess(pred: FloatArray, rw: Int, rh: Int, pageW: Int, pageH: Int): List<DetBox> {
         val mask = BooleanArray(rw * rh) { pred[it] > THRESH }
         val visited = BooleanArray(rw * rh)
-        val boxes = mutableListOf<Rect>()
+        val boxes = mutableListOf<DetBox>()
         val stack = ArrayDeque<Int>()
 
         for (start in mask.indices) {
@@ -194,7 +240,7 @@ class PpOcrMangaEngine(
             val right = ceil((maxX + 1 + expand) / rw * pageW).toInt().coerceIn(0, pageW)
             val bottom = ceil((maxY + 1 + expand) / rh * pageH).toInt().coerceIn(0, pageH)
             if (right - left >= 4 && bottom - top >= 4) {
-                boxes += Rect(left, top, right, bottom)
+                boxes += DetBox(Rect(left, top, right, bottom), scoreSum / count)
             }
         }
         return boxes
@@ -300,7 +346,9 @@ class PpOcrMangaEngine(
         const val DICT_FILE = "manga-ocr/ppocrv6_dict.txt"
         const val INPUT_NAME = "x"
 
-        const val DET_LONG_SIDE = 960
+        const val DET_LONG_SIDE = 1280
+        const val TILE_OVERLAP_RATIO = 0.15f
+        const val MAX_DET_BOXES = 80
         const val THRESH = 0.15f
         const val BOX_THRESH = 0.25f
         const val UNCLIP_RATIO = 1.5f

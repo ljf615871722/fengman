@@ -19,8 +19,10 @@ import kotlin.math.min
  * 2026-12-12 Boss 真机反馈后重做盖框：P0 的框只盖识别块一小块，
  * 原文露在框外、中文像贴标签。现在框按气泡整体来：
  * - 包围盒四边外扩（原文全盖住，包括列间距里的残字边缘）；
- * - 竖排气泡（高窄）横排中文放不下时，框以气泡中心向两侧加宽，
- *   最宽到页宽 46%，宁可多盖一点画面也不挤小字；
+ * - 竖排气泡（高窄）只在译文按可读字号放不下时才以中心加宽，
+ *   上限页宽 34% 且不超过气泡宽 2.2 倍（2026-12-12 真机：旧版无条件
+ *   加宽到 34–46% 页宽，框比气泡大一圈遮画面；收紧后本地估算
+ *   框/气泡面积比约 4.6→1.3）；
  * - 字号从大到小试，选能塞进框的最大号，垂直居中；
  * - 框高不够时上下对称长（不超页面），不截字。
  */
@@ -54,20 +56,29 @@ object TranslatedPageRenderer {
         borderPaint: Paint,
     ) {
         val rect = block.rect
-        val pad = max(14f, pageWidth / 90f)
+        val pad = max(8f, pageWidth / 140f)
         // 气泡整体包围盒外扩，原文全盖住
         var left = rect.left - pad
         var right = rect.right + pad
         var top = rect.top - pad
         var bottom = rect.bottom + pad
 
-        // 高窄的竖排气泡：横排中文需要宽度，以中心加宽（上限页宽 46%）
-        val maxBoxWidth = pageWidth * MAX_BOX_WIDTH_RATIO
-        if (right - left < maxBoxWidth && rect.height() > rect.width()) {
-            val centerX = (left + right) / 2f
-            val targetWidth = min(maxBoxWidth, max(right - left, pageWidth * MIN_VERTICAL_BOX_RATIO))
-            left = centerX - targetWidth / 2f
-            right = centerX + targetWidth / 2f
+        // 高窄的竖排气泡：先按气泡本身宽度试排，字号被压到可读下限
+        // 以下才逐步加宽（每步 8% 页宽），上限页宽 34% / 气泡宽 2.2 倍。
+        if (rect.height() > rect.width()) {
+            val maxBoxWidth = min(
+                pageWidth * MAX_BOX_WIDTH_RATIO,
+                rect.width() * MAX_WIDEN_RATIO + pad * 2,
+            )
+            val boxHeight = bottom - top - pad * 2
+            while (right - left < maxBoxWidth) {
+                val trialWidth = (right - left - pad * 2).toInt().coerceAtLeast(32)
+                val trial = fitLayout(block.translatedText, trialWidth, boxHeight)
+                if (trial.paint.textSize >= READABLE_TEXT_SIZE) break
+                val grow = min(pageWidth * WIDEN_STEP_RATIO, maxBoxWidth - (right - left)) / 2f
+                left -= grow
+                right += grow
+            }
         }
         // 夹回页面内（加宽后可能出界，整体平移回来，保宽度）
         if (left < 0f) {
@@ -133,6 +144,10 @@ object TranslatedPageRenderer {
     private const val MAX_TEXT_SIZE = 56f
     private const val MIN_TEXT_SIZE = 24f
     private const val TEXT_SIZE_STEP = 4f
-    private const val MAX_BOX_WIDTH_RATIO = 0.46f
-    private const val MIN_VERTICAL_BOX_RATIO = 0.34f
+    private const val MAX_BOX_WIDTH_RATIO = 0.34f
+    private const val MAX_WIDEN_RATIO = 2.2f
+    private const val WIDEN_STEP_RATIO = 0.08f
+
+    /** 试排字号低于此值才加宽（原图像素单位）。 */
+    private const val READABLE_TEXT_SIZE = 30f
 }

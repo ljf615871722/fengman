@@ -23,9 +23,29 @@ data class TranslatedBlock(
     val confidence: Float,
 )
 
+/**
+ * 临时可见诊断（2026-12-12）：译图页角落小字显示，Boss 截图即可判断
+ * 走的哪个 OCR 引擎、检出/保留多少行。质量稳定后删。
+ */
+data class TranslationDiagnostics(
+    /** "漫画OCR" 或 "MLKit(回退)"。 */
+    val engineName: String,
+    /** 引擎原始检出行数（过滤前）。 */
+    val detectedLines: Int,
+    /** 过滤去重后保留行数。 */
+    val keptLines: Int,
+    /** 最终贴框气泡数。 */
+    val blocks: Int,
+) {
+    fun format(): String = "$engineName 检出$detectedLines 保留$keptLines 气泡$blocks"
+}
+
 /** 翻译一页的结果。失败原因分开，UI 给不同的中文提示。 */
 sealed interface PageTranslationResult {
-    data class Success(val blocks: List<TranslatedBlock>) : PageTranslationResult
+    data class Success(
+        val blocks: List<TranslatedBlock>,
+        val diagnostics: TranslationDiagnostics,
+    ) : PageTranslationResult
 
     /** 翻译模型还没下好（没 Wi-Fi 或下载失败）。 */
     data object ModelNotReady : PageTranslationResult
@@ -57,7 +77,9 @@ class MangaPageTranslator(
     suspend fun translatePage(bitmap: Bitmap): PageTranslationResult {
         if (!engine.ensureModel()) return PageTranslationResult.ModelNotReady
         return try {
-            val clusters = clusterLines(recognizeWithFallback(bitmap))
+            val recognition = recognizeWithFallback(bitmap)
+            val clusters = clusterLines(recognition.lines)
+                .filter { cluster -> isTranslatableCluster(cluster.text) }
             if (clusters.isEmpty()) return PageTranslationResult.NoTextFound
             val translations = engine.translate(clusters.map { it.text })
             val blocks = clusters.mapIndexed { index, cluster ->
@@ -67,8 +89,12 @@ class MangaPageTranslator(
                     translatedText = translations.getOrElse(index) { cluster.text },
                     confidence = cluster.confidence,
                 )
-            }
-            PageTranslationResult.Success(blocks)
+            }.filter { block -> isUsableTranslation(block.translatedText) }
+            if (blocks.isEmpty()) return PageTranslationResult.NoTextFound
+            PageTranslationResult.Success(
+                blocks = blocks,
+                diagnostics = recognition.diagnostics.copy(blocks = blocks.size),
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -88,9 +114,17 @@ class MangaPageTranslator(
      * 2026-12-12 真机教训：4.6.48 粉字页漫画 OCR 结果为空却没回退，
      * 直接误报「这一页没识别出日文」。空结果和异常一样是失败信号。
      */
-    private suspend fun recognizeWithFallback(bitmap: Bitmap): List<OcrLine> {
+    private data class Recognition(
+        val lines: List<OcrLine>,
+        val diagnostics: TranslationDiagnostics,
+    )
+
+    private suspend fun recognizeWithFallback(bitmap: Bitmap): Recognition {
+        var mangaDetected = 0
         val mangaLines = try {
-            filterLines(mangaOcr.recognize(bitmap))
+            val raw = mangaOcr.recognize(bitmap)
+            mangaDetected = raw.size
+            filterLines(raw)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -99,12 +133,29 @@ class MangaPageTranslator(
         }
         if (mangaLines.isNotEmpty()) {
             logcat(LogPriority.INFO) { "Manga OCR kept ${mangaLines.size} lines" }
-            return mangaLines
+            return Recognition(
+                lines = mangaLines,
+                diagnostics = TranslationDiagnostics(
+                    engineName = "漫画OCR",
+                    detectedLines = mangaDetected,
+                    keptLines = mangaLines.size,
+                    blocks = 0,
+                ),
+            )
         }
         logcat(LogPriority.WARN) { "Manga OCR empty, falling back to ML Kit OCR" }
-        val mlKitLines = filterLines(mlKitOcr.recognize(bitmap))
+        val mlKitRaw = mlKitOcr.recognize(bitmap)
+        val mlKitLines = filterLines(mlKitRaw)
         logcat(LogPriority.INFO) { "ML Kit OCR kept ${mlKitLines.size} lines" }
-        return mlKitLines
+        return Recognition(
+            lines = mlKitLines,
+            diagnostics = TranslationDiagnostics(
+                engineName = "MLKit(回退,漫画检出$mangaDetected)",
+                detectedLines = mlKitRaw.size,
+                keptLines = mlKitLines.size,
+                blocks = 0,
+            ),
+        )
     }
 
     /** 模型状态透传给设置页。 */
@@ -125,7 +176,7 @@ class MangaPageTranslator(
             text.isNotEmpty() &&
                 // 置信度 0 = 引擎没给，不据此丢弃；给了且太低才丢。
                 line.confidence !in 0.01f..MIN_CONFIDENCE &&
-                text.any { it.isJapanese() } &&
+                isMostlyJapanese(text) &&
                 !isLikelySoundEffect(text)
         }
         // 去重：两个框高度重叠（IoU>0.5）时留置信度高的，防检测双框叠字。
@@ -228,6 +279,36 @@ class MangaPageTranslator(
     private fun centerInside(center: Int, start: Int, end: Int): Boolean =
         center in start..end || abs(center - (start + end) / 2) <= (end - start) / 2
 
+    /**
+     * 日文占比判据。旧判据「含任一日文字」放行了日历行：数字串里混一个
+     * 汉字（如「2026年」）或与气泡聚成一簇，就送去翻译出垃圾句
+     * （2026-12-12 真机「你已经在星期几」）。现在要求假名/汉字占
+     * 非空白字符 ≥40%，且数字占比 <50%（「3年ぶり」这类正常句不受影响）。
+     */
+    private fun isMostlyJapanese(text: String): Boolean {
+        val chars = text.filterNot { it.isWhitespace() }
+        if (chars.isEmpty()) return false
+        val japanese = chars.count { it.isJapanese() }
+        val digits = chars.count { it.isDigit() }
+        return japanese > 0 &&
+            japanese.toFloat() / chars.length >= MIN_JAPANESE_RATIO &&
+            digits.toFloat() / chars.length < MAX_DIGIT_RATIO
+    }
+
+    /**
+     * 聚类后二次过滤：无假名且汉字 ≤1 的碎片（如误检的「！」邻字、
+     * 日历残行）不送翻译，宁可漏贴不贴垃圾框。
+     */
+    private fun isTranslatableCluster(text: String): Boolean {
+        val kana = text.count { it in '\u3040'..'\u30FF' }
+        val kanji = text.count { it in '\u4E00'..'\u9FFF' || it in '\u3400'..'\u4DBF' }
+        return kana > 0 || kanji >= 2
+    }
+
+    /** 译文只剩标点/数字的块不贴框（如原文碎片译出「！」）。 */
+    private fun isUsableTranslation(text: String): Boolean =
+        text.any { it.isLetter() }
+
     private fun Char.isJapanese(): Boolean =
         this in '\u3040'..'\u30FF' || this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
 
@@ -242,5 +323,7 @@ class MangaPageTranslator(
         const val MAX_BLOCKS = 40
         const val COLUMN_GAP_RATIO = 1.6f
         const val OVERLAP_RATIO = 0.25f
+        const val MIN_JAPANESE_RATIO = 0.4f
+        const val MAX_DIGIT_RATIO = 0.5f
     }
 }

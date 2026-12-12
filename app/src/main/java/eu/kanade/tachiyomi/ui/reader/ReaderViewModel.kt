@@ -1065,7 +1065,8 @@ class ReaderViewModel(
                 when (val result = mangaPageTranslator.translatePage(bitmap)) {
                     is PageTranslationResult.Success -> {
                         val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
-                        mutableTranslationState.value = PageTranslationState.Showing(translated)
+                        mutableTranslationState.value =
+                            PageTranslationState.Showing(translated, result.diagnostics.format())
                     }
                     PageTranslationResult.ModelNotReady ->
                         mutableTranslationState.value =
@@ -1241,7 +1242,7 @@ class ReaderViewModel(
     sealed interface PageTranslationState {
         data object Idle : PageTranslationState
         data object Translating : PageTranslationState
-        data class Showing(val bitmap: Bitmap) : PageTranslationState
+        data class Showing(val bitmap: Bitmap, val diagnostics: String? = null) : PageTranslationState
         data class Error(val kind: TranslationError) : PageTranslationState
     }
 

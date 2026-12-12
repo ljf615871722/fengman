@@ -40,6 +40,8 @@ import tachiyomi.presentation.core.i18n.stringResource
 fun TranslatedPageOverlay(
     bitmap: Bitmap?,
     isTranslating: Boolean,
+    // 临时可见诊断（引擎/检出/保留/气泡数），质量稳定后删。
+    diagnostics: String? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,6 +87,18 @@ fun TranslatedPageOverlay(
 
         if (isTranslating) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        }
+
+        if (diagnostics != null && bitmap != null) {
+            Text(
+                text = diagnostics,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(12.dp)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
 
         Button(
