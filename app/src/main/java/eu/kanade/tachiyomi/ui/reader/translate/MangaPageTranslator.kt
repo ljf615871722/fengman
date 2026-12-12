@@ -314,7 +314,8 @@ class MangaPageTranslator(
 
     /** 当前 Sakura 模型名与占用（设置页显示）。 */
     fun sakuraModelInfo(): String =
-        (engine as? CompositeTranslationEngine)?.sakuraModelInfo() ?: 
+        (engine as? CompositeTranslationEngine)?.sakuraModelInfo()
+            ?: SakuraTranslationEngine.MODEL_LABEL
 
     // 译图持久缓存透传（键由 VM 拼 mangaId-chapterId-pageIndex）。
     // 命中秒出、不跑 OCR/Sakura；写入在 appScope 后台，不阻塞阅读。
