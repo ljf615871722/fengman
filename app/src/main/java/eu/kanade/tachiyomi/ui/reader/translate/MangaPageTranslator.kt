@@ -57,8 +57,7 @@ class MangaPageTranslator(
     suspend fun translatePage(bitmap: Bitmap): PageTranslationResult {
         if (!engine.ensureModel()) return PageTranslationResult.ModelNotReady
         return try {
-            val lines = recognizeWithFallback(bitmap)
-            val clusters = clusterLines(filterLines(lines))
+            val clusters = clusterLines(recognizeWithFallback(bitmap))
             if (clusters.isEmpty()) return PageTranslationResult.NoTextFound
             val translations = engine.translate(clusters.map { it.text })
             val blocks = clusters.mapIndexed { index, cluster ->
@@ -81,18 +80,31 @@ class MangaPageTranslator(
     }
 
     /**
-     * 漫画 OCR 优先；失败时回退 ML Kit，不整页失败。ORT 加载/链接类 Error
-     * （UnsatisfiedLinkError、NoClassDefFoundError）同样回退。
+     * 漫画 OCR 优先，过滤后为空（抛异常、返回空、或认出的行全被过滤）
+     * 都回退 ML Kit，不整页失败；两边都空才由调用方报 NoTextFound。
+     * ORT 加载/链接类 Error（UnsatisfiedLinkError、NoClassDefFoundError）
+     * 同样回退。
+     *
+     * 2026-12-12 真机教训：4.6.48 粉字页漫画 OCR 结果为空却没回退，
+     * 直接误报「这一页没识别出日文」。空结果和异常一样是失败信号。
      */
     private suspend fun recognizeWithFallback(bitmap: Bitmap): List<OcrLine> {
-        return try {
-            mangaOcr.recognize(bitmap)
+        val mangaLines = try {
+            filterLines(mangaOcr.recognize(bitmap))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             logcat(LogPriority.WARN, e) { "Manga OCR failed, falling back to ML Kit OCR" }
-            mlKitOcr.recognize(bitmap)
+            emptyList()
         }
+        if (mangaLines.isNotEmpty()) {
+            logcat(LogPriority.INFO) { "Manga OCR kept ${mangaLines.size} lines" }
+            return mangaLines
+        }
+        logcat(LogPriority.WARN) { "Manga OCR empty, falling back to ML Kit OCR" }
+        val mlKitLines = filterLines(mlKitOcr.recognize(bitmap))
+        logcat(LogPriority.INFO) { "ML Kit OCR kept ${mlKitLines.size} lines" }
+        return mlKitLines
     }
 
     /** 模型状态透传给设置页。 */

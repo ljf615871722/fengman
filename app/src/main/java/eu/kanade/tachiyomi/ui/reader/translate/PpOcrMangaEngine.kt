@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.reader.translate
 
-import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -13,11 +12,12 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -41,12 +41,16 @@ import kotlin.math.sqrt
  *   宽按比例，(x/255-0.5)/0.5 归一化，CTC 贪心解码，
  *   词表 = [blank] + 字典 + [空格]。
  *
- * 模型输入是 tensor(float16)：用 ByteBuffer + OnnxJavaType.FLOAT16 建张量，
- * float→half 位转换手写（不依赖 android.util.Half 的 API 级别）。
- * 输出用 getFloatBuffer() 读（ORT 会把 fp16 转成 float）。
+ * 模型权重是 FP16，但图输入/输出已转 FP32（边界 Cast 节点，内部仍 FP16）：
+ * Android 端 ORT 的 FLOAT16 张量路径未真机验证且有已知问题
+ * （microsoft/onnxruntime#25891），4.6.48 真机漫画 OCR 返回空结果，
+ * 故改走最稳的 FloatBuffer FLOAT 张量。识别模型输出已是 softmax 概率
+ * （每行和为 1，本地实测），置信度直接取发射字符的最大概率均值，
+ * 不要再套一层 softmax。
  *
  * 本地已用 Python + onnxruntime 跑通同一管线验证识别质量（叙事/对话列
- * 基本全对）；Android 端 ORT 性能与 FP16 张量路径未真机验证。
+ * 基本全对，粉色字/浅粉/网点/JPEG 合成页均可检出）；Android 端 ORT
+ * 性能未真机验证。
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -77,7 +81,13 @@ class PpOcrMangaEngine(
 
     override suspend fun recognize(bitmap: Bitmap): List<OcrLine> = withContext(Dispatchers.Default) {
         val boxes = detect(bitmap)
-        boxes.mapNotNull { box -> recognizeLine(bitmap, box) }
+        val lines = boxes.mapNotNull { box -> recognizeLine(bitmap, box) }
+        // 诊断日志：真机再出空结果时能分清是检测没框还是识别没字。
+        logcat(LogPriority.INFO) {
+            "Manga OCR: ${bitmap.width}x${bitmap.height} page, " +
+                "${boxes.size} det boxes, ${lines.size} rec lines"
+        }
+        lines
     }
 
     // ---------- 检测 ----------
@@ -223,13 +233,13 @@ class PpOcrMangaEngine(
             input[2 * targetW * REC_HEIGHT + i] = (((p shr 16) and 0xFF) / 255f - 0.5f) / 0.5f
         }
 
-        val logits = runModel(
+        val probs = runModel(
             recSession, input,
             longArrayOf(1, 3, REC_HEIGHT.toLong(), targetW.toLong()),
         )
-        // logits: [1, T, V]
+        // probs: [1, T, V]，模型输出已是 softmax 概率（每行和为 1）
         val vocabSize = vocab.size
-        val steps = logits.size / vocabSize
+        val steps = probs.size / vocabSize
         if (steps <= 0) return null
 
         val text = StringBuilder()
@@ -239,9 +249,9 @@ class PpOcrMangaEngine(
         for (t in 0 until steps) {
             val offset = t * vocabSize
             var bestIndex = 0
-            var bestValue = logits[offset]
+            var bestValue = probs[offset]
             for (v in 1 until vocabSize) {
-                val value = logits[offset + v]
+                val value = probs[offset + v]
                 if (value > bestValue) {
                     bestValue = value
                     bestIndex = v
@@ -249,12 +259,7 @@ class PpOcrMangaEngine(
             }
             if (bestIndex != 0 && bestIndex != prevIndex) {
                 text.append(vocab[bestIndex])
-                // 发射字符的 softmax 概率（只对发射步算，省开销）
-                var denom = 0f
-                for (v in 0 until vocabSize) {
-                    denom += exp((logits[offset + v] - bestValue).toDouble()).toFloat()
-                }
-                probSum += 1f / denom
+                probSum += bestValue
                 emitted++
             }
             prevIndex = bestIndex
@@ -271,12 +276,14 @@ class PpOcrMangaEngine(
 
     // ---------- ORT 基础 ----------
 
-    /** 跑一次模型：float 输入转 FP16 张量，输出读回 FloatArray。 */
+    /** 跑一次模型：FP32 输入张量（模型图边界有 Cast 转 FP16），输出读回 FloatArray。 */
     private fun runModel(session: OrtSession, input: FloatArray, shape: LongArray): FloatArray {
-        val buffer = ByteBuffer.allocateDirect(input.size * 2).order(ByteOrder.nativeOrder())
-        for (value in input) buffer.putShort(floatToHalfBits(value))
+        val buffer = ByteBuffer.allocateDirect(input.size * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+        buffer.put(input)
         buffer.rewind()
-        OnnxTensor.createTensor(env, buffer, shape, OnnxJavaType.FLOAT16).use { tensor ->
+        OnnxTensor.createTensor(env, buffer, shape).use { tensor ->
             session.run(mapOf(INPUT_NAME to tensor)).use { result ->
                 val output = result[0] as OnnxTensor
                 val floatBuffer = output.floatBuffer
@@ -285,27 +292,6 @@ class PpOcrMangaEngine(
                 return out
             }
         }
-    }
-
-    /** float → IEEE 754 half 位模式（输入都是归一化后的小数值，无需处理 inf/nan 全集）。 */
-    private fun floatToHalfBits(value: Float): Short {
-        val bits = value.toRawBits()
-        val sign = (bits shr 16) and 0x8000
-        var exponent = ((bits shr 23) and 0xFF) - 112
-        var mantissa = bits and 0x7FFFFF
-        if (exponent >= 31) return (sign or 0x7C00).toShort() // inf
-        if (exponent <= 0) {
-            if (exponent < -10) return sign.toShort() // 下溢为 0
-            mantissa = mantissa or 0x800000
-            val shift = 14 - exponent
-            var half = mantissa shr shift
-            if ((mantissa shr (shift - 1)) and 1 == 1) half++ // 四舍五入
-            return (sign or half).toShort()
-        }
-        // 正常数：尾数截断+四舍五入
-        var half = sign or (exponent shl 10) or (mantissa shr 13)
-        if (mantissa and 0x1000 != 0) half++
-        return half.toShort()
     }
 
     private companion object {
