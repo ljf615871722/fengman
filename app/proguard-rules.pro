@@ -101,3 +101,9 @@
 # the telemetry classes, so the app must keep the whole package itself.
 # Official recommendation: microsoft/onnxruntime docs/build/android.md
 -keep class ai.onnxruntime.** { *; }
+
+# llama.cpp Android AAR (Sakura translation): JNI native code looks up
+# net.ladenthin.llama classes/methods by literal name. The AAR ships
+# consumer rules, but 4.6.47 ORT crash taught us not to rely on that
+# alone -- keep the whole package explicitly.
+-keep class net.ladenthin.llama.** { *; }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.translate.CompositeTranslationEngine
 import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import tachiyomi.i18n.MR
@@ -174,8 +175,46 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         }
     }
 
-    // 日漫本地翻译 P0：模型状态与下载（仅 Wi-Fi，下载后离线；见 MlKitTranslationEngine）。
+    // 日漫本地翻译：引擎切换 + 模型状态与下载（仅 Wi-Fi，下载后离线）。
+    // Sakura 本地大模型译文自然（约 1.26GB 首次下载），ML Kit 兜底。
+    // 新标签按 Boss 规矩用中文硬编码，不进 i18n。
     HeadingItem(MR.strings.pref_page_translation)
+    val engineChoice by viewModel.translationEngineChoice.collectFlowAsState()
+    Text(
+        text = "翻译引擎",
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        FilterChip(
+            selected = engineChoice == CompositeTranslationEngine.EngineChoice.Sakura,
+            onClick = {
+                viewModel.setTranslationEngineChoice(
+                    CompositeTranslationEngine.EngineChoice.Sakura,
+                )
+            },
+            label = { Text("Sakura（自然）") },
+        )
+        FilterChip(
+            selected = engineChoice == CompositeTranslationEngine.EngineChoice.MlKit,
+            onClick = {
+                viewModel.setTranslationEngineChoice(
+                    CompositeTranslationEngine.EngineChoice.MlKit,
+                )
+            },
+            label = { Text("ML Kit（兜底）") },
+        )
+    }
+    val sakuraProgress by viewModel.sakuraDownloadProgress.collectFlowAsState()
+    if (sakuraProgress >= 0f) {
+        Text(
+            text = "Sakura 模型下载中 ${(sakuraProgress * 100).toInt()}%（约 1.26GB，仅 Wi-Fi）",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+    }
     val translationModelState by viewModel.translationModelState.collectFlowAsState()
     LaunchedEffect(Unit) { viewModel.refreshTranslationModelState() }
     Text(

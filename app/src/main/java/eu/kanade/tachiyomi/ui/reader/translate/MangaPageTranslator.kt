@@ -170,8 +170,24 @@ class MangaPageTranslator(
     /** 模型状态透传给设置页。 */
     suspend fun modelState(): TranslationEngine.ModelState = engine.modelState()
 
-    /** 设置页点"下载模型"时调用。 */
-    suspend fun downloadModel(): Boolean = withContext(Dispatchers.IO) { engine.ensureModel() }
+    /** 设置页点"下载模型"时调用（按当前引擎选择下对应模型）。 */
+    suspend fun downloadModel(): Boolean = withContext(Dispatchers.IO) {
+        (engine as? CompositeTranslationEngine)?.downloadSelectedModel()
+            ?: engine.ensureModel()
+    }
+
+    /** 当前翻译引擎选择（设置页切换用）。 */
+    fun engineChoice(): CompositeTranslationEngine.EngineChoice =
+        (engine as? CompositeTranslationEngine)?.choice
+            ?: CompositeTranslationEngine.EngineChoice.MlKit
+
+    fun setEngineChoice(choice: CompositeTranslationEngine.EngineChoice) {
+        (engine as? CompositeTranslationEngine)?.choice = choice
+    }
+
+    /** Sakura 下载进度 0..1，-1 = 未在下载。 */
+    fun sakuraDownloadProgress() =
+        (engine as? CompositeTranslationEngine)?.sakuraDownloadProgress
 
     private data class Cluster(
         val text: String,
@@ -321,10 +337,32 @@ class MangaPageTranslator(
     private fun Char.isJapanese(): Boolean =
         this in '\u3040'..'\u30FF' || this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
 
-    /** 纯短片假名串多半是拟声词（ドクン、バン之类），不翻不盖。 */
+    /**
+     * 拟声词不翻不盖（2026-12-12 真机：むにゅっ/ぎゅっ 被译成
+     * 「泥泞/puddy」贴框）。旧判据只认纯短片假名，平假名拟声词漏网。
+     * 新判据：纯假名（平+片）短串，且带拟声特征——促音/小字
+     * （っゃゅょ等）、叠字重复（どきどき）、或纯片假名——判拟声；
+     * 常见短台词白名单放行（だめ/こら/やだ等无拟声特征的短句
+     * 本来就不命中，あっ/えっ这类感叹词靠白名单保住）。
+     * 含汉字或长度 >6 的一律不判拟声，宁漏勿误杀台词。
+     * 判例本地验证见 translate-sakura/verify/。
+     */
     private fun isLikelySoundEffect(text: String): Boolean {
         val cleaned = text.filterNot { it in "…・！？!?ー〜~" }
-        return cleaned.length in 1..5 && cleaned.all { it in '\u30A0'..'\u30FF' }
+        if (cleaned.isEmpty() || cleaned.length > 6) return false
+        if (cleaned in SHORT_DIALOGUE_WHITELIST) return false
+        val allKana = cleaned.all { it in '\u3040'..'\u30FF' }
+        if (!allKana) return false
+        val allKatakana = cleaned.all { it in '\u30A0'..'\u30FF' }
+        val hasSmallKana = cleaned.any { it in SMALL_KANA }
+        val hasRepeat = (0 until cleaned.length - 1).any { i ->
+            cleaned[i] == cleaned[i + 1]
+        } || (cleaned.length >= 4 &&
+            cleaned.substring(0, cleaned.length / 2) ==
+            cleaned.substring(cleaned.length / 2))
+        // 小字规则限长 ≤4：もっとしたい/セックスは 这类正常词也带促音，
+        // 长度放宽必误杀（本地判例实测）。
+        return allKatakana || hasRepeat || (hasSmallKana && cleaned.length <= 4)
     }
 
     private companion object {
@@ -334,5 +372,15 @@ class MangaPageTranslator(
         const val OVERLAP_RATIO = 0.25f
         const val MIN_JAPANESE_RATIO = 0.4f
         const val MAX_DIGIT_RATIO = 0.5f
+
+        /** 促音与小字假名，拟声词高频特征（むにゅっ、ぎゅっ）。 */
+        const val SMALL_KANA = "っゃゅょぁぃぅぇぉッャュョァィゥェォ"
+
+        /** 短台词/感叹词白名单，不判拟声。 */
+        val SHORT_DIALOGUE_WHITELIST = setOf(
+            "だめ", "こら", "やだ", "うん", "あっ", "えっ", "おい",
+            "ほら", "ねえ", "あれ", "それ", "これ", "なに", "たく",
+            "はい", "いいえ", "そう", "うそ", "まじ", "やばい",
+        )
     }
 }

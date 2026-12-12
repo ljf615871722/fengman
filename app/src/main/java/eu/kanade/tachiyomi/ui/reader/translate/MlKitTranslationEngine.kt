@@ -13,7 +13,6 @@ import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -32,12 +31,12 @@ import kotlin.coroutines.resumeWithException
  * - 没装 Google Play 服务或模型下不了时返回状态/ false，不抛给 UI；
  * - Task 用 suspendCancellableCoroutine 桥成挂起函数，不另加协程依赖。
  *
- * 注意：ML Kit 逐句翻、无上下文，质量只是"看懂剧情"。换 SakuraLLM 时
- * 新写一个实现类替换注入即可，[MangaPageTranslator] 不用改。
+ * 注意：ML Kit 逐句翻、无上下文，质量只是"看懂剧情"。Sakura 阶段起
+ * 正式绑定是 [CompositeTranslationEngine]（Sakura 优先、本类兜底），
+ * 本类只作具体实现注入，不再直接绑定 [TranslationEngine]。
  */
 @Inject
 @SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class)
 class MlKitTranslationEngine(
     private val context: Context,
 ) : TranslationEngine {

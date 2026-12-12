@@ -37,8 +37,8 @@ android {
     defaultConfig {
         applicationId = "app.mihon"
 
-        versionCode = 93
-        versionName = "4.6.51"
+        versionCode = 94
+        versionName = "4.6.52"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
@@ -302,6 +302,8 @@ dependencies {
     implementation(libs.onnxruntime.android)
     implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.mlkit.translate)
+    // Sakura 本地大模型推理（llama.cpp Android AAR，arm64-v8a）
+    implementation(libs.llama.android)
 
     // UI libraries
     implementation(libs.material)

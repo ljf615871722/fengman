@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
+import eu.kanade.tachiyomi.ui.reader.translate.CompositeTranslationEngine
 import eu.kanade.tachiyomi.ui.reader.translate.MangaPageTranslator
 import eu.kanade.tachiyomi.ui.reader.translate.TranslationEngine
 import eu.kanade.tachiyomi.ui.reader.viewer.LongStripSettings
@@ -65,6 +66,20 @@ class ReaderSettingsViewModel(
             mutableTranslationModelState.value = mangaPageTranslator.modelState()
         }
     }
+
+    // Sakura 阶段：引擎切换（Sakura 优先自然 / ML Kit 兜底）与下载进度。
+    private val mutableEngineChoice = MutableStateFlow(mangaPageTranslator.engineChoice())
+    val translationEngineChoice: StateFlow<CompositeTranslationEngine.EngineChoice> =
+        mutableEngineChoice
+
+    fun setTranslationEngineChoice(choice: CompositeTranslationEngine.EngineChoice) {
+        mangaPageTranslator.setEngineChoice(choice)
+        mutableEngineChoice.value = choice
+        refreshTranslationModelState()
+    }
+
+    val sakuraDownloadProgress: StateFlow<Float> =
+        mangaPageTranslator.sakuraDownloadProgress() ?: MutableStateFlow(-1f)
 
     val mangaFlow = readerViewModel.state
         .map { it.manga }
