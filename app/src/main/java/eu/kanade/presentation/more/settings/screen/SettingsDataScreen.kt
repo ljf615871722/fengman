@@ -24,6 +24,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState as collectFlowAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -369,7 +370,7 @@ data object SettingsDataScreen : SearchableSettings {
         }
         val sakuraProgress by (translator.sakuraDownloadProgress()
             ?: kotlinx.coroutines.flow.MutableStateFlow(-1f))
-            .collectAsState()
+            .collectFlowAsState()
         var cacheSize by remember { mutableStateOf<Long?>(null) }
         var cacheByManga by remember {
             mutableStateOf<List<TranslationCacheItem>>(emptyList())
@@ -390,7 +391,7 @@ data object SettingsDataScreen : SearchableSettings {
             }
         }
 
-        val items = mutableListOf<Preference.PreferenceItem>()
+        val items = mutableListOf<Preference.PreferenceItem<out Any, out Any>>()
         items += Preference.PreferenceItem.TextPreference(
             title = "Sakura 翻译模型",
             subtitle = when {
