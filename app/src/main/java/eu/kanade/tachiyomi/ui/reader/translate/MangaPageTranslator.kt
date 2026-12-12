@@ -6,6 +6,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
@@ -48,11 +51,14 @@ data class TranslationDiagnostics(
     val droppedContained: Int = 0,
     /** 最终贴框气泡数。 */
     val blocks: Int,
+    /** 实际翻译引擎（Sakura/MLKit 及回退原因），p7 起进诊断小字。 */
+    val translationEngine: String = "",
 ) {
     fun format(): String =
         "$engineName 检出$detectedLines 保留$keptLines 过滤$filteredLines " +
             "丢簇$droppedClusters(拟声$droppedSoundEffects" +
-            "/碎片$droppedFragments/包含$droppedContained) 气泡$blocks"
+            "/碎片$droppedFragments/包含$droppedContained) 气泡$blocks" +
+            if (translationEngine.isEmpty()) "" else " 译:$translationEngine"
 }
 
 /** 翻译一页的结果。失败原因分开，UI 给不同的中文提示。 */
@@ -95,8 +101,15 @@ class MangaPageTranslator(
     // 拖慢当前页。tryLock 拿不到就跳过漫画 OCR 走 ML Kit。
     private val ocrMutex = Mutex()
 
+    // p7：OCR native 阻塞调用分离等待。withTimeout 直接罩阻塞调用
+    // 时取消不生效、超时回不来；跑独立 scope async 后 await 超时
+    // 即放弃，UI/管线先走 ML Kit，后台 native 自生自灭。
+    private val ocrScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     suspend fun translatePage(bitmap: Bitmap): PageTranslationResult {
-        if (!engine.ensureModel()) return PageTranslationResult.ModelNotReady
+        // ensureModel 也罩超时：ML Kit 模型下载等待不能吃掉整页预算。
+        val modelReady = withTimeoutOrNull(4_000L) { engine.ensureModel() } ?: false
+        if (!modelReady) return PageTranslationResult.ModelNotReady
         return try {
             val recognition = recognizeWithFallback(bitmap)
             val allClusters = clusterLines(recognition.lines)
@@ -130,6 +143,8 @@ class MangaPageTranslator(
                     droppedSoundEffects = droppedSoundEffects,
                     droppedFragments = droppedFragments,
                     droppedContained = droppedContained,
+                    translationEngine =
+                        (engine as? CompositeTranslationEngine)?.lastEngineUsed ?: "",
                 ),
             )
         } catch (e: CancellationException) {
@@ -162,12 +177,17 @@ class MangaPageTranslator(
         var mangaError: String? = null
         val mangaLines = try {
             if (!ocrMutex.tryLock()) throw IllegalStateException("OCR busy")
-            val raw = try {
-                withTimeoutOrNull(5_000L) { mangaOcr.recognize(bitmap) }
-                    ?: throw IllegalStateException("OCR timeout")
-            } finally {
-                ocrMutex.unlock()
+            // 锁在 async finally 里释放：超时放弃等待时 native 还在跑，
+            // 锁必须占到它真结束，防 ORT session 并发 run。
+            val deferred = ocrScope.async {
+                try {
+                    mangaOcr.recognize(bitmap)
+                } finally {
+                    ocrMutex.unlock()
+                }
             }
+            val raw = withTimeoutOrNull(4_000L) { deferred.await() }
+                ?: throw IllegalStateException("OCR timeout")
             mangaDetected = raw.size
             val result = filterLines(raw)
             mangaFiltered = result.filteredCount
@@ -196,7 +216,7 @@ class MangaPageTranslator(
             )
         }
         logcat(LogPriority.WARN) { "Manga OCR empty, falling back to ML Kit OCR" }
-        val mlKitRaw = withTimeoutOrNull(4_000L) { mlKitOcr.recognize(bitmap) } ?: emptyList()
+        val mlKitRaw = withTimeoutOrNull(3_000L) { mlKitOcr.recognize(bitmap) } ?: emptyList()
         val mlKitResult = filterLines(mlKitRaw)
         val mlKitLines = mlKitResult.kept
         logcat(LogPriority.INFO) { "ML Kit OCR kept ${mlKitLines.size} lines" }
@@ -528,7 +548,15 @@ class MangaPageTranslator(
         val letters = text.filter { it.isLetter() }
         if (letters.isEmpty()) return false
         val kana = letters.count { it in '\u3040'..'\u30FF' }
-        return kana.toFloat() / letters.length <= MAX_KANA_RATIO_IN_TRANSLATION
+        if (kana.toFloat() / letters.length > MAX_KANA_RATIO_IN_TRANSLATION) return false
+        // 罗马音泄漏不上屏（真机 soko/dika izku/UE Ku/Masaka）：
+        // 整框判定——去掉 OK/NG/AI/H 等常见短标识后，仍有连续
+        // 拉丁字母 ≥2，或拉丁占比过高，判失败不上屏。
+        val stripped = LATIN_WHITELIST_REGEX.replace(text, "")
+        if (ROMAN_LEAK_REGEX.containsMatchIn(stripped)) return false
+        val latin = stripped.count { it in 'a'..'z' || it in 'A'..'Z' }
+        return latin < 3 ||
+            latin.toFloat() / letters.length <= MAX_LATIN_RATIO_IN_TRANSLATION
     }
 
     private fun Char.isJapanese(): Boolean =
@@ -545,7 +573,7 @@ class MangaPageTranslator(
      * 判例本地验证见 translate-sakura/verify/。
      */
     private fun isLikelySoundEffect(text: String): Boolean {
-        val cleaned = text.filterNot { it in "…・！？!?ー〜~" }
+        val cleaned = text.filterNot { it in "…・！？!?ー〜~♡♥❤♪" }
         if (cleaned.isEmpty() || cleaned.length > 6) return false
         // 白名单按包含判不按精确判：真机簇文本常是组合形
         // （こっこら…、あっあっ），精确匹配失效会把短台词整簇误丢
@@ -557,6 +585,10 @@ class MangaPageTranslator(
         if (DIALOGUE_MARKERS.any { it in cleaned }) return false
         val allKana = cleaned.all { it in '\u3040'..'\u30FF' }
         if (!allKana) return false
+        // 喘息拟声（はぁ/あん/んっ/はあはあ）：无促音叠字特征时
+        // 旧判据漏网被当台词译「哈…/哦」。白名单已在前面放行
+        // こら/あっ/はい/うん，这里只认纯喘息音节组合。
+        if (isBreathSoundEffect(cleaned)) return true
         val allKatakana = cleaned.all { it in '\u30A0'..'\u30FF' }
         val hasSmallKana = cleaned.any { it in SMALL_KANA }
         val hasRepeat = (0 until cleaned.length - 1).any { i ->
@@ -567,6 +599,25 @@ class MangaPageTranslator(
         // 小字规则限长 ≤4：もっとしたい/セックスは 这类正常词也带促音，
         // 长度放宽必误杀（本地判例实测）。
         return allKatakana || hasRepeat || (hasSmallKana && cleaned.length <= 4)
+    }
+
+    /**
+     * 喘息拟声形态：全由 は/あ/お/ん/う + 小字/促音组成，且带
+     * 小字/促音、叠字、或 あん/ん 开头等喘息特征。あの/ええ/
+     * はい 这类台词不命中（はい/うん 白名单先行放行）。
+     */
+    private fun isBreathSoundEffect(cleaned: String): Boolean {
+        if (cleaned.length > 6) return false
+        if (!cleaned.all { it in BREATH_KANA }) return false
+        val hasSmall = cleaned.any { it in SMALL_KANA }
+        val hasRepeat = (0 until cleaned.length - 1).any { i ->
+            cleaned[i] == cleaned[i + 1]
+        } || (cleaned.length >= 4 &&
+            cleaned.substring(0, cleaned.length / 2) ==
+            cleaned.substring(cleaned.length / 2))
+        return hasSmall || hasRepeat ||
+            cleaned.startsWith("あん") || cleaned.startsWith("ん") ||
+            cleaned == "はあ" || cleaned == "ああ"
     }
 
     private companion object {
@@ -582,6 +633,16 @@ class MangaPageTranslator(
         const val CONTAINED_AREA_RATIO = 0.35f
         const val CONTAINED_OVERLAP_RATIO = 0.8f
         const val MAX_KANA_RATIO_IN_TRANSLATION = 0.4f
+        const val MAX_LATIN_RATIO_IN_TRANSLATION = 0.25f
+
+        /** 连续拉丁字母 ≥2 视为罗马音泄漏（UE Ku 类两字母串也抓）。 */
+        val ROMAN_LEAK_REGEX = Regex("[A-Za-z]{2,}")
+
+        /** 常见拉丁短标识，判泄漏前先剔除。 */
+        val LATIN_WHITELIST_REGEX = Regex("(?i)(?<![A-Za-z])(OK|NG|AI|H)(?![A-Za-z])")
+
+        /** 喘息拟声音节集。 */
+        const val BREATH_KANA = "はあおんうぁぃぅぇぉっ"
 
         /** 促音与小字假名，拟声词高频特征（むにゅっ、ぎゅっ）。 */
         const val SMALL_KANA = "っゃゅょぁぃぅぇぉッャュョァィゥェォ"
@@ -598,7 +659,7 @@ class MangaPageTranslator(
         /** 短台词/感叹词白名单，不判拟声。 */
         val SHORT_DIALOGUE_WHITELIST = setOf(
             "だめ", "こら", "やだ", "うん", "あっ", "えっ", "おい",
-            "ほら", "ねえ", "あれ", "それ", "これ", "なに", "たく",
+            "ほら", "ねえ", "あれ", "それ", "これ", "なに", "たく", "ええ",
             "はい", "いいえ", "そう", "うそ", "まじ", "やばい",
             "ちょっと", "やめて", "おっと", "わっ", "きゃっ", "ふふ",
             "へへ", "あはは", "うわ", "げっ", "ちっ", "ふん",

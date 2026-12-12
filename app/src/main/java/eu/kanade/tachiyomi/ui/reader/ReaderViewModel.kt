@@ -1073,81 +1073,94 @@ class ReaderViewModel(
         // p6：后台预载 Sakura，缓存命中页也载，下一页实时
         // 翻译不现付模型加载的几秒。
         mangaPageTranslator.preloadEngine()
-        translationJob = viewModelScope.launch(Dispatchers.IO) {
-            // 翻译的任何失败（包括 ORT/ML Kit 抛的 Error，如
-            // UnsatisfiedLinkError、NoClassDefFoundError）都只能变成错误提示，
-            // 绝不能带崩阅读器。native 层 SIGABRT 抓不住，靠 proguard keep 规则防。
-            try {
-                // 持久缓存优先：下次再看同一本直接秒出译图，
-                // 不跑 OCR/Sakura；原图还没加载好也能出缓存。
-                val cached = mangaPageTranslator.cachedTranslatedPage(cacheKey)
-                if (cached != null) {
-                    mutableTranslationState.value =
-                        PageTranslationState.Showing(cached, "缓存命中 · 秒出")
-                    return@launch
-                }
-                if (mangaPageTranslator.isNoTextCached(cacheKey)) {
-                    mutableTranslationState.value =
-                        PageTranslationState.Error(TranslationError.NoTextFound)
-                    return@launch
-                }
-                // p6 防抖：连翻多页时只翻停下的那页，避免每页
-                // 都启动 OCR/推理抢 CPU（取消不掉 native 部分）。
-                delay(250)
-                if (page.status != Page.State.Ready || page.stream == null) {
-                    mutableTranslationState.value =
-                        PageTranslationState.Error(TranslationError.PageNotReady)
-                    return@launch
-                }
-                val bitmap = decodePageBitmap(page)
-                if (bitmap == null) {
-                    mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
-                    return@launch
-                }
-                // p6 总预算：整页翻译 15 秒必出结果（译图或
-                // 错误提示），转圈有上限。内层各段另有超时。
-                val result = withTimeoutOrNull(15_000L) {
-                    mangaPageTranslator.translatePage(bitmap)
-                } ?: PageTranslationResult.Failed(
-                    IllegalStateException("translation timeout"),
-                )
-                when (result) {
-                    is PageTranslationResult.Success -> {
-                        val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
-                        mutableTranslationState.value =
-                            PageTranslationState.Showing(translated, result.diagnostics.format())
-                        // 后台写缓存不阻塞阅读：传副本防显示图被 recycle，
-                        // appScope 保证退出阅读器也写完，下次打开命中。
-                        val copy = translated.copy(
-                            translated.config ?: Bitmap.Config.ARGB_8888,
-                            false,
-                        )
-                        if (copy != null) {
-                            appScope.launch(Dispatchers.IO) {
-                                mangaPageTranslator.cacheTranslatedPage(cacheKey, copy)
-                                copy.recycle()
-                            }
-                        }
-                    }
-                    PageTranslationResult.ModelNotReady ->
-                        mutableTranslationState.value =
-                            PageTranslationState.Error(TranslationError.ModelNotReady)
-                    PageTranslationResult.NoTextFound -> {
-                        mutableTranslationState.value =
-                            PageTranslationState.Error(TranslationError.NoTextFound)
-                        appScope.launch(Dispatchers.IO) {
-                            mangaPageTranslator.cacheNoText(cacheKey)
-                        }
-                    }
-                    is PageTranslationResult.Failed ->
-                        mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                logcat(LogPriority.ERROR, e) { "Manga page translation crashed" }
-                mutableTranslationState.value = PageTranslationState.Error(TranslationError.Failed)
+        // p7 总预算分离等待：整条管线（缓存读/解码/OCR/推理/渲染）
+        // 跑在 async 里，UI 只等 15 秒。withTimeout 直接罩阻塞
+        // native 调用时取消不生效、超时也回不来（真机黑白页一直
+        // 转圈实锤）；分离等待超时即放弃结果、UI 先退转圈出提示，
+        // 后台 native 自生自灭，锁由引擎 finally 释放。
+        translationJob = viewModelScope.launch {
+            val key = translatedPageKey
+            val work = async(Dispatchers.IO) {
+                runTranslationPipeline(page, cacheKey)
             }
+            val outcome = try {
+                withTimeoutOrNull(15_000L) { work.await() }
+            } catch (e: CancellationException) {
+                work.cancel()
+                throw e
+            }
+            if (translatedPageKey != key) return@launch
+            if (outcome == null) {
+                work.cancel()
+                logcat(LogPriority.WARN) { "Manga page translation UI timeout 15s" }
+                mutableTranslationState.value =
+                    PageTranslationState.Error(TranslationError.Failed)
+            } else {
+                mutableTranslationState.value = outcome
+            }
+        }
+    }
+
+    /** 翻译管线本体（IO 线程）：只返回要显示的状态，不直接碰 UI 状态。 */
+    private suspend fun runTranslationPipeline(
+        page: ReaderPage,
+        cacheKey: String,
+    ): PageTranslationState {
+        // 翻译的任何失败（包括 ORT/ML Kit 抛的 Error，如
+        // UnsatisfiedLinkError、NoClassDefFoundError）都只能变成错误提示，
+        // 绝不能带崩阅读器。native 层 SIGABRT 抓不住，靠 proguard keep 规则防。
+        return try {
+            // 持久缓存优先：下次再看同一本直接秒出译图，
+            // 不跑 OCR/Sakura；原图还没加载好也能出缓存。
+            val cached = mangaPageTranslator.cachedTranslatedPage(cacheKey)
+            if (cached != null) {
+                return PageTranslationState.Showing(cached, "缓存命中 · 秒出 · 译:缓存")
+            }
+            if (mangaPageTranslator.isNoTextCached(cacheKey)) {
+                return PageTranslationState.Error(TranslationError.NoTextFound)
+            }
+            // p6 防抖：连翻多页时只翻停下的那页，避免每页
+            // 都启动 OCR/推理抢 CPU（取消不掉 native 部分）。
+            delay(250)
+            if (page.status != Page.State.Ready || page.stream == null) {
+                return PageTranslationState.Error(TranslationError.PageNotReady)
+            }
+            val bitmap = decodePageBitmap(page)
+                ?: return PageTranslationState.Error(TranslationError.Failed)
+            val result = mangaPageTranslator.translatePage(bitmap)
+            when (result) {
+                is PageTranslationResult.Success -> {
+                    val translated = TranslatedPageRenderer.render(bitmap, result.blocks)
+                    // 后台写缓存不阻塞阅读：传副本防显示图被 recycle，
+                    // appScope 保证退出阅读器也写完，下次打开命中。
+                    val copy = translated.copy(
+                        translated.config ?: Bitmap.Config.ARGB_8888,
+                        false,
+                    )
+                    if (copy != null) {
+                        appScope.launch(Dispatchers.IO) {
+                            mangaPageTranslator.cacheTranslatedPage(cacheKey, copy)
+                            copy.recycle()
+                        }
+                    }
+                    PageTranslationState.Showing(translated, result.diagnostics.format())
+                }
+                PageTranslationResult.ModelNotReady ->
+                    PageTranslationState.Error(TranslationError.ModelNotReady)
+                PageTranslationResult.NoTextFound -> {
+                    appScope.launch(Dispatchers.IO) {
+                        mangaPageTranslator.cacheNoText(cacheKey)
+                    }
+                    PageTranslationState.Error(TranslationError.NoTextFound)
+                }
+                is PageTranslationResult.Failed ->
+                    PageTranslationState.Error(TranslationError.Failed)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e) { "Manga page translation crashed" }
+            PageTranslationState.Error(TranslationError.Failed)
         }
     }
 

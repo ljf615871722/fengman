@@ -71,6 +71,24 @@ class SakuraTranslationEngine(
     @Volatile
     private var inferencePoisoned = false
 
+    /** 熔断到期时刻：过期自动重试，不永久退 ML Kit（p7）。 */
+    @Volatile
+    private var poisonedUntilMs = 0L
+
+    /** 最近一次没跑上/失败原因，进诊断小字定位（p7）。 */
+    @Volatile
+    var lastFailureReason: String = ""
+        private set
+
+    private fun isPoisoned(): Boolean {
+        if (!inferencePoisoned) return false
+        if (System.currentTimeMillis() >= poisonedUntilMs) {
+            inferencePoisoned = false
+            return false
+        }
+        return true
+    }
+
     /** 推理跑在独立 scope，超时取消等待但不假装能停 native。 */
     private val inferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -104,11 +122,24 @@ class SakuraTranslationEngine(
      */
     override suspend fun translate(texts: List<String>): List<String> {
         if (texts.isEmpty()) return texts
-        if (!isModelReady()) return texts.map { "" }
-        if (inferencePoisoned) return texts.map { "" }
-        // 上一页推理还没结束（翻页连点）直接回退 ML Kit，
-        // 绝不排队等锁——排队就是全局转圈的来源之一。
-        if (!inferenceMutex.tryLock()) {
+        if (!isModelReady()) {
+            lastFailureReason = "模型未下载"
+            return texts.map { "" }
+        }
+        if (isPoisoned()) {
+            lastFailureReason = "熔断中"
+            return texts.map { "" }
+        }
+        // p7：等锁而不是 tryLock 立退。预载占锁加载模型时旧逻辑
+        // 直接退 ML Kit 出生硬译文（真机彩页实锤）；等预载/上一页
+        // 推理结束（上限 LOCK_WAIT）再跑 Sakura，Boss 只要自然。
+        // 等不到才退 ML Kit 并标明原因。
+        val locked = withTimeoutOrNull(LOCK_WAIT_MS) {
+            inferenceMutex.lock()
+            true
+        } ?: false
+        if (!locked) {
+            lastFailureReason = "忙(等锁超时)"
             logcat(LogPriority.WARN) { "Sakura busy, ML Kit fallback" }
             return texts.map { "" }
         }
@@ -122,8 +153,12 @@ class SakuraTranslationEngine(
                     .withNPredict(maxPredictTokens(texts))
                     .withStopStrings("<|im_end|>", "<|endoftext|>")
                 val output = llama.complete(params)
-                SakuraPrompt.parseOutput(output, texts.size).map { it ?: "" }
+                val parsed = SakuraPrompt.parseOutput(output, texts.size)
+                    .map { it ?: "" }
+                if (parsed.all { it.isBlank() }) lastFailureReason = "输出解析空"
+                parsed
             } catch (e: Throwable) {
+                lastFailureReason = "推理异常"
                 logcat(LogPriority.WARN, e) { "Sakura inference failed" }
                 texts.map { "" }
             } finally {
@@ -138,6 +173,8 @@ class SakuraTranslationEngine(
                     // 超时：模型可能复读生成到上限或 native 卡住。
                     // 熔断 Sakura，本页逐条回退 ML Kit，绝不无限转圈。
                     inferencePoisoned = true
+                    poisonedUntilMs = System.currentTimeMillis() + POISON_MS
+                    lastFailureReason = "推理超时"
                     logcat(LogPriority.WARN) {
                         "Sakura inference timeout ${INFERENCE_TIMEOUT_MS}ms, circuit open"
                     }
@@ -173,7 +210,7 @@ class SakuraTranslationEngine(
      * 不阻塞当前页。loadModel 内部已缓存，重复调用无成本。
      */
     fun preload() {
-        if (model != null || !isModelReady() || inferencePoisoned) return
+        if (model != null || !isModelReady() || isPoisoned()) return
         if (!inferenceMutex.tryLock()) return
         inferenceScope.launch {
             try {
@@ -190,9 +227,9 @@ class SakuraTranslationEngine(
     /** 释放 native 内存（约 1.5GB）。切回 ML Kit 或内存紧张时调用。 */
     fun releaseModel() {
         if (inferenceMutex.isLocked) {
-            // native 推理进行中关闭模型可能崩溃；标记熔断，
-            // 本次不释放，进程内常驻约 1.5GB，下次空闲再释放。
-            inferencePoisoned = true
+            // native 推理进行中关闭模型可能崩溃；本次不释放，
+            // 进程内常驻约 1.5GB，下次空闲再释放。不置熔断，
+            // 免得切引擎动作把后续 Sakura 全打退 ML Kit（p7）。
             logcat(LogPriority.WARN) { "Sakura busy, skip releaseModel" }
             return
         }
@@ -320,8 +357,14 @@ class SakuraTranslationEngine(
     }
 
     companion object {
-        /** 整页推理超时熔断（正常一页约 4-6 秒）。 */
+        /** 整页推理超时熔断（正常一页约 4-6 秒，含模型现加载）。 */
         const val INFERENCE_TIMEOUT_MS = 9_000L
+
+        /** 等预载/上一页推理释放锁的上限，宁等 Sakura 不轻易退 ML Kit。 */
+        const val LOCK_WAIT_MS = 3_500L
+
+        /** 熔断时长：过期自动重试 Sakura，不永久生硬。 */
+        const val POISON_MS = 45_000L
 
         const val MODEL_FILE_NAME = "sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf"
 

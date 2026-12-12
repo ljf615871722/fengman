@@ -15,6 +15,9 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
@@ -102,19 +105,27 @@ class MlKitTranslationEngine(
 
     override suspend fun translate(texts: List<String>): List<String> {
         if (texts.isEmpty()) return texts
-        return texts.map { text ->
-            if (text.isBlank()) {
-                text
-            } else {
-                try {
-                    withTimeoutOrNull(3_000L) { translator.translate(text).awaitTask() } ?: text
-                } catch (e: Exception) {
-                    // 模型可能被系统清掉：下次 ensureModel 重下，不把"已下好"记死。
-                    downloadedConfirmed = false
-                    logcat(LogPriority.WARN, e) { "ML Kit translate failed" }
-                    text
+        // p7 并行逐条：串行时气泡多则 3s×N 吃光总预算。
+        return coroutineScope {
+            texts.map { text ->
+                async {
+                    if (text.isBlank()) {
+                        text
+                    } else {
+                        try {
+                            withTimeoutOrNull(2_000L) {
+                                translator.translate(text).awaitTask()
+                            } ?: text
+                        } catch (e: Exception) {
+                            // 模型可能被系统清掉：下次 ensureModel 重下，
+                            // 不把"已下好"记死。
+                            downloadedConfirmed = false
+                            logcat(LogPriority.WARN, e) { "ML Kit translate failed" }
+                            text
+                        }
+                    }
                 }
-            }
+            }.awaitAll()
         }
     }
 

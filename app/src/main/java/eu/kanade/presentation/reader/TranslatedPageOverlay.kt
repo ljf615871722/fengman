@@ -1,6 +1,9 @@
 package eu.kanade.presentation.reader
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.OffsetVectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -21,6 +24,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,10 +35,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** 译图页滑动翻页方向判定（纯逻辑，verify 镜像判例覆盖）。 */
@@ -65,6 +72,18 @@ fun overlaySwipeDirection(
         val forward = if (reversed) dx > 0 else dx < 0
         if (forward) OverlaySwipe.Forward else OverlaySwipe.Backward
     }
+}
+
+/**
+ * 未缩放拖动的主轴锁定（p7，真机：译图可上下左右随意拖、松手
+ * 不回位像被拖着跑）：位移只保留主导轴分量，副轴归零；
+ * 主导轴未定（位移小于 slop）时不动。纯逻辑，verify 镜像覆盖。
+ */
+fun overlayAxisLockedOffset(dx: Float, dy: Float, slopPx: Float): Offset {
+    val absX = abs(dx)
+    val absY = abs(dy)
+    if (maxOf(absX, absY) < slopPx) return Offset.Zero
+    return if (absY >= absX) Offset(0f, dy) else Offset(dx, 0f)
 }
 
 /**
@@ -99,7 +118,13 @@ fun TranslatedPageOverlay(
 
     var scale by remember(bitmap) { mutableFloatStateOf(1f) }
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
-    var swipeOffset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    // 跟手位移用 Animatable：松手未翻页时动画回弹到零，不瞬移、
+    // 不停在半路（p7）。翻页时先复位再回调。
+    val swipeOffset = remember(bitmap) {
+        Animatable(Offset.Zero, OffsetVectorConverter)
+    }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val scope = rememberCoroutineScope()
     // 临时手势诊断：上次滑动位移与判定，真机确认翻页后删。
     var gestureDebug by remember(bitmap) { mutableStateOf<String?>(null) }
     var lastTapTime by remember(bitmap) { mutableLongStateOf(0L) }
@@ -110,6 +135,7 @@ fun TranslatedPageOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onSizeChanged { containerSize = it }
             .pointerInput(bitmap, verticalSwipe, reversedSwipe, thresholdPx, tapSlopPx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -117,40 +143,70 @@ fun TranslatedPageOverlay(
                     var dragTotal = Offset.Zero
                     var multiTouch = false
                     var pressed = true
+                    scope.launch { swipeOffset.stop() }
                     while (pressed) {
                         val event = awaitPointerEvent()
                         if (event.changes.size > 1) multiTouch = true
-                        if (multiTouch || scale > 1f) {
+                        if (multiTouch || scale > 1.01f) {
+                            // 缩放后才自由平移；缩回接近 1 时吸附复位，
+                            // 防轻微捏合后整页被拖着跑不回位（p7）。
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
                             scale = (scale * zoom).coerceIn(1f, 5f)
-                            offset = if (scale > 1f) offset + pan else Offset.Zero
-                            swipeOffset = Offset.Zero
+                            if (scale <= 1.01f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                val maxX = containerSize.width * (scale - 1f) / 2f
+                                val maxY = containerSize.height * (scale - 1f) / 2f
+                                val next = offset + pan
+                                offset = Offset(
+                                    next.x.coerceIn(-maxX, maxX),
+                                    next.y.coerceIn(-maxY, maxY),
+                                )
+                            }
                             dragTotal = Offset.Zero
                         } else {
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: event.changes.first()
                             dragTotal += change.positionChangeIgnoreConsumed()
-                            swipeOffset = dragTotal
+                            // 未缩放只跟手主轴、副轴锁定；阻尼 0.85
+                            // 让跟手有翻页感而不是整图被拖走。
+                            val locked = overlayAxisLockedOffset(
+                                dragTotal.x,
+                                dragTotal.y,
+                                tapSlopPx,
+                            )
+                            scope.launch { swipeOffset.snapTo(locked * 0.85f) }
                         }
                         event.changes.forEach { it.consume() }
                         pressed = event.changes.any { it.pressed }
                     }
-                    swipeOffset = Offset.Zero
-                    if (multiTouch) return@awaitEachGesture
+                    if (multiTouch) {
+                        scope.launch {
+                            swipeOffset.animateTo(Offset.Zero, tween(180))
+                        }
+                        return@awaitEachGesture
+                    }
                     val isTap = abs(dragTotal.x) < tapSlopPx &&
                         abs(dragTotal.y) < tapSlopPx
                     if (isTap) {
                         if (downTime - lastTapTime in 1..300) {
                             scale = 1f
                             offset = Offset.Zero
+                            scope.launch { swipeOffset.snapTo(Offset.Zero) }
                             lastTapTime = 0L
                         } else {
                             lastTapTime = downTime
                         }
                         return@awaitEachGesture
                     }
-                    if (scale > 1f) return@awaitEachGesture
+                    if (scale > 1.01f) {
+                        scope.launch {
+                            swipeOffset.animateTo(Offset.Zero, tween(180))
+                        }
+                        return@awaitEachGesture
+                    }
                     val direction = overlaySwipeDirection(
                         dragTotal.x,
                         dragTotal.y,
@@ -161,9 +217,19 @@ fun TranslatedPageOverlay(
                     gestureDebug = "滑 dx=${dragTotal.x.toInt()} dy=${dragTotal.y.toInt()} " +
                         "判定=$direction"
                     when (direction) {
-                        OverlaySwipe.Forward -> onSwipeForward()
-                        OverlaySwipe.Backward -> onSwipeBackward()
-                        OverlaySwipe.None -> Unit
+                        OverlaySwipe.Forward, OverlaySwipe.Backward -> {
+                            // 翻页后复位：先归零再回调，新页不带旧位移。
+                            scope.launch { swipeOffset.snapTo(Offset.Zero) }
+                            if (direction == OverlaySwipe.Forward) {
+                                onSwipeForward()
+                            } else {
+                                onSwipeBackward()
+                            }
+                        }
+                        // 未达阈值：松手回弹到原位。
+                        OverlaySwipe.None -> scope.launch {
+                            swipeOffset.animateTo(Offset.Zero, tween(200))
+                        }
                     }
                 }
             },
@@ -179,8 +245,8 @@ fun TranslatedPageOverlay(
                     .graphicsLayer(
                         scaleX = scale,
                         scaleY = scale,
-                        translationX = offset.x + swipeOffset.x,
-                        translationY = offset.y + swipeOffset.y,
+                        translationX = offset.x + swipeOffset.value.x,
+                        translationY = offset.y + swipeOffset.value.y,
                     ),
             )
         }

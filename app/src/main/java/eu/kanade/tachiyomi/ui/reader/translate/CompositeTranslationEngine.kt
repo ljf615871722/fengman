@@ -34,6 +34,11 @@ class CompositeTranslationEngine(
 
     enum class EngineChoice { Sakura, MlKit }
 
+    /** 最近一页实际用的翻译引擎，进诊断小字（p7）。 */
+    @Volatile
+    var lastEngineUsed: String = ""
+        private set
+
     var choice: EngineChoice
         get() = if (prefs().getString(KEY_ENGINE, CHOICE_SAKURA) == CHOICE_MLKIT) {
             EngineChoice.MlKit
@@ -68,22 +73,41 @@ class CompositeTranslationEngine(
     }
 
     override suspend fun translate(texts: List<String>): List<String> {
-        if (choice == EngineChoice.MlKit) return mlKit.translate(texts)
+        if (choice == EngineChoice.MlKit) {
+            lastEngineUsed = "MLKit(设置)"
+            return mlKit.translate(texts)
+        }
         val sakuraResults = try {
-            // 第二道熔断：Sakura 内部已有 15s 超时，这里 20s 兜底防任何挂起。
-            withTimeoutOrNull(11_000L) { sakura.translate(texts) } ?: texts.map { "" }
+            // 第二道熔断：Sakura 等锁+推理内部有界，这里兜底防挂起。
+            // 预算给足 Sakura（Boss 只要自然），VM 15s 总封顶兜 UI。
+            withTimeoutOrNull(12_500L) { sakura.translate(texts) }
+                ?: texts.map { "" }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             logcat(LogPriority.WARN, e) { "Sakura translate failed, ML Kit fallback" }
             texts.map { "" }
         }
-        val missing = sakuraResults.indices.filter { sakuraResults[it].isBlank() }
-        if (missing.isEmpty()) return sakuraResults
-        val fallback = mlKit.translate(missing.map { texts[it] })
-        val merged = sakuraResults.toMutableList()
+        // 罗马音泄漏（soko 类）按失败条目逐条回退，不上屏（p7）。
+        val cleaned = sakuraResults.map {
+            if (hasRomanLeak(it)) "" else it
+        }
+        val missing = cleaned.indices.filter { cleaned[it].isBlank() }
+        if (missing.isEmpty()) {
+            lastEngineUsed = "Sakura"
+            return cleaned
+        }
+        val fallback = withTimeoutOrNull(2_500L) {
+            mlKit.translate(missing.map { texts[it] })
+        } ?: missing.map { texts[it] }
+        val merged = cleaned.toMutableList()
         missing.forEachIndexed { i, index ->
             merged[index] = fallback.getOrElse(i) { texts[index] }
+        }
+        lastEngineUsed = if (missing.size == texts.size) {
+            "MLKit(回退:${sakura.lastFailureReason.ifEmpty { "Sakura无结果" }})"
+        } else {
+            "Sakura+MLKit(部分回退)"
         }
         return merged
     }
@@ -105,5 +129,15 @@ class CompositeTranslationEngine(
         private const val KEY_ENGINE = "translation_engine"
         private const val CHOICE_SAKURA = "sakura"
         private const val CHOICE_MLKIT = "mlkit"
+
+        /** 连续拉丁字母 ≥2 视为罗马音泄漏（UE Ku 也抓）。 */
+        val ROMAN_LEAK_REGEX = Regex("[A-Za-z]{2,}")
+
+        /** 常见拉丁短标识，判泄漏前先剔除。 */
+        val LATIN_WHITELIST_REGEX = Regex("(?i)(?<![A-Za-z])(OK|NG|AI|H)(?![A-Za-z])")
+
+        /** 整框罗马音判定：剔白名单后仍有拉丁串即泄漏。 */
+        fun hasRomanLeak(text: String): Boolean =
+            ROMAN_LEAK_REGEX.containsMatchIn(LATIN_WHITELIST_REGEX.replace(text, ""))
     }
 }
